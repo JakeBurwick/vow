@@ -113,6 +113,18 @@ function jsonCorruptions(text) {
         walk(v[0], [...path, 0]);
       }
     } else if (v && typeof v === 'object') {
+      // the data's logic: two dates in one record trading places (a discharge before its admission,
+      // an end before its start). Once per record shape.
+      const dated = Object.keys(v).filter(k => typeof v[k] === 'string' && (isDate(v[k]) || isStamp(v[k])));
+      if (dated.length > 1 && v[dated[0]] !== v[dated[1]] && !seen.has(shape + '.*swap')) {
+        seen.add(shape + '.*swap');
+        const d = clone();
+        let o = d;
+        for (const k of path) o = o[k];
+        [o[dated[0]], o[dated[1]]] = [o[dated[1]], o[dated[0]]];
+        const name = show(path) || 'the top level';
+        add(`${name}: ${dated[0]} and ${dated[1]} swapped (${dated[1]} now comes first)`, d);
+      }
       for (const k of Object.keys(v)) walk(v[k], [...path, k]);
     }
   };
@@ -136,9 +148,10 @@ function textCorruptions(text) {
   const fieldsOf = (l) => comma ? l.split(',') : l.trim().split(/\s+/);
   const rebuild = (l, fs) => comma ? fs.join(',') : fs.join(' ');
 
-  // a header is a first line with no number in it, above lines that have numbers
+  // a header is a first line with no number or date in it, above lines that have them
   const first = lines.findIndex(l => l.trim());
-  const hasHeader = nonEmpty.length > 1 && !fieldsOf(lines[first]).some(isNum) && nonEmpty.slice(1).some(l => fieldsOf(l).some(isNum));
+  const valued = (f) => isNum(f) || isDate(f) || isStamp(f); // a header names columns; data holds numbers or dates
+  const hasHeader = nonEmpty.length > 1 && !fieldsOf(lines[first]).some(valued) && nonEmpty.slice(1).some(l => fieldsOf(l).some(valued));
   if (hasHeader) add('only the header line, no data', join([lines[first]]));
   const dataIdx = lines.findIndex((l, i) => l.trim() && !(hasHeader && i === first));
   if (dataIdx < 0) return out;
@@ -172,7 +185,8 @@ function textCorruptions(text) {
   add(`line ${lineNo} has an extra field`, withRow([...row, row[row.length - 1]]));
 
   // the data's logic, not its format: two lines trading places (an OUT before its IN), two numbers
-  // in one line trading places (a reading below the previous one). Duplicated lines, repeated names
+  // in one line trading places (a reading below the previous one), two dates in one line trading
+  // places (a discharge before its admission). Duplicated lines, repeated names
   // and reversed JSON lists were tried and dropped: correct reference programs accept them too.
   const data = lines.map((l, i) => i).filter(i => lines[i].trim() && !(hasHeader && i === first));
   const swap = (i, j) => { const ls = [...lines]; [ls[i], ls[j]] = [ls[j], ls[i]]; return join(ls); };
@@ -180,6 +194,8 @@ function textCorruptions(text) {
   if (data.length > 1) reorder(`lines ${data[0] + 1} and ${data[1] + 1} swapped`, swap(data[0], data[1]));
   if (data.length > 2) reorder(`lines ${data[data.length - 2] + 1} and ${data[data.length - 1] + 1} swapped`, swap(data[data.length - 2], data[data.length - 1]));
   const nums = row.map((f, i) => i).filter(i => isNum(row[i]));
+  const dates = row.map((f, i) => i).filter(i => isDate(row[i]) || isStamp(row[i]));
+  if (dates.length > 1 && row[dates[0]].trim() !== row[dates[1]].trim()) add(`line ${lineNo}: dates in fields ${dates[0] + 1} and ${dates[1] + 1} swapped (the later one now comes first)`, withRow(row.map((x, j) => j === dates[0] ? row[dates[1]] : j === dates[1] ? row[dates[0]] : x)));
   if (nums.length > 1 && row[nums[0]] !== row[nums[1]]) add(`line ${lineNo}: fields ${nums[0] + 1} and ${nums[1] + 1} swapped`, withRow(row.map((x, j) => j === nums[0] ? row[nums[1]] : j === nums[1] ? row[nums[0]] : x)));
   return out;
 }

@@ -1101,6 +1101,9 @@ for (const [dir, needles] of moduleDiagTests) {
   const noTests = prog('notests', 'print(1)\n');
   const topF = prog('toptry', 'print("start")\nlet n = num(args()[0])?\nprint("double ${n * 2}")\ntest "bad" { expectEq(run(["x"], ""), "start\\nerror: \\"x\\" is not a number\\n") }\ntest "ok" { expectEq(run(["2"], ""), "start\\ndouble 4\\n") }\n');
   const exitF = prog('exit', 'fn parseQty(s) {\n  return match num(s) {\n    ok(n) => n\n    err(m) => {\n      print("error: bad qty ${s}")\n      exit(1)\n    }\n  }\n}\nlet q = parseQty(args()[0])\nprint("qty ${q}")\nif q > 100 { exit(0) }\nprint("small")\ntest "bad qty" { expectEq(run(["12a"], ""), "error: bad qty 12a\\n") }\ntest "big" { expectEq(run(["500"], ""), "qty 500\\n") }\n');
+  const stayBody = 'let all = readAll()?\nfor line in lines(all) {\n  let f = split(line, ",")\n  if f[0] != "patient" {\nCHECK    print("${f[0]} in ${f[1]} out ${f[2]}")\n  }\n}\ntest "one stay" { expectEq(run([], "patient,admit,discharge\\nP1,2026-03-01,2026-03-04\\n"), "P1 in 2026-03-01 out 2026-03-04\\n") }\n';
+  const staySilent = prog('stay-silent', stayBody.replace('CHECK', ''));
+  const stayLoud = prog('stay-loud', stayBody.replace('CHECK', '    if f[2] < f[1] {\n      print("error: ${f[0]} discharged before admission")\n      exit(1)\n    }\n'));
   const modMain = join(here, 'compile-test', 'modules', 'tests', 'main.vow');
   const modGeo = join(here, 'compile-test', 'modules', 'tests', 'geo.vow');
   checks.push(
@@ -1118,6 +1121,8 @@ for (const [dir, needles] of moduleDiagTests) {
     ['EXAMPLES.md temperature-converter: vow test prints its stated report (compiled)', cli(['test', tempF]), r => r.status === 0 && r.stderr === '' && r.stdout === temp.report],
     ['EXAMPLES.md temperature-converter on --interp', cli(['--interp', 'test', tempF]), r => r.status === 0 && r.stdout === temp.report],
     ['EXAMPLES.md temperature-converter: the stated normal run', cli([tempF, '100C', '50F', 'abcC', '7']), r => r.status === 0 && r.stdout === '100C = 212F\n50F = 10C\nerror: not a number: abcC\nerror: unknown unit: 7\n'],
+    ['probe: two dates in one line trading places is flagged when the program stays silent', cli(['test', staySilent]), r => r.status === 1 && r.stdout.includes('dates in fields 2 and 3 swapped') && r.stdout.includes('only the header line')],
+    ['probe: a program that rejects a discharge before its admission is not flagged for the swap', cli(['test', stayLoud]), r => r.status === 1 && !r.stdout.includes('swapped')],
     ['exit(1) stops the program with that exit code, output kept (compiled)', cli([exitF, '12a']), r => r.status === 1 && r.stdout === 'error: bad qty 12a\n'],
     ['exit(1) on --interp', cli(['--interp', exitF, '12a']), r => r.status === 1 && r.stdout === 'error: bad qty 12a\n'],
     ['exit(0) ends early with status 0', cli([exitF, '500']), r => r.status === 0 && r.stdout === 'qty 500\n'],
