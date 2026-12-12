@@ -708,6 +708,22 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
       </div>
 
       <div class="bench-item">
+        <h3 class="result-h">Bad input probe: swapped dates</h3>
+        <p class="result-note">On December 7, 2026, we updated the vow test probe to swap two dates in a record so an end date lands before its start date. On December 11, 2026, a separate agent built three tasks involving car rentals in CSV format, van hires in JSON format, and library loans in a text log. Most bad-data cases are about dates across days, and Claude Sonnet 5.5 wrote 12 programs per row.</p>
+        <div class="result-wrap"><table class="result">
+          <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">end before start</th></tr></thead>
+          <tbody>
+            <tr><td>Vow, probe with date swap</td><td class="best">90%</td><td class="best">19 of 20</td></tr>
+            <tr><td>Vow, probe before date swap</td><td>63%</td><td>7 of 20</td></tr>
+            <tr><td>Python</td><td>48%</td><td>0 of 20</td></tr>
+            <tr><td>Vow, probe off</td><td>43%</td><td>0 of 20</td></tr>
+            <tr><td>TypeScript</td><td>15%</td><td>0 of 20</td></tr>
+          </tbody>
+        </table></div>
+        <p class="result-note">Vow with the date-swap probe flagged 90 percent of bad data and 19 of 20 date swaps. Vow with the probe before date swap flagged 63 percent of bad data and 7 of 20 date swaps, Python flagged 48 percent and 0 date swaps, Vow with the probe off flagged 43 percent and 0 date swaps, and TypeScript flagged 15 percent and 0 date swaps. Every other row passed 108 of 108 valid input tests, and Vow with the date swap passed 107 of 108. One Vow program assumed hires were listed in time order and stopped with an error on valid hires listed out of order.</p>
+      </div>
+
+      <div class="bench-item">
         <h3 class="result-h">Speed: recursive fib(32)</h3>
         <p class="result-note">Measured Oct 7, 2026.</p>
         <div class="result-wrap"><table class="result">

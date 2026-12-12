@@ -432,3 +432,21 @@ Same bad6 tickets, prompts, runner and scoring as the Haiku round, model `sonnet
 Haiku on the same set: probe on 57%, Python 45%, probe off 39%, TS 14%. The gap grows on the bigger model (+46 points over Python vs +12).
 
 **Is it the probe or the guide text?** A fifth condition (worktree `vow-lang-textonly`): the guide and EXAMPLES.md keep the probe paragraph, but `vow test` never runs the probe. Sonnet 5.5, same d5-d8 runs: happy 108/108, loud 43/124 (35%), format 33/72, logic 10/52, per task 13/40, 15/40, 15/44. That is the probe-off number. Reading about the probe does nothing; what moves Sonnet is what `vow test` prints back, including the "no test runs the whole program, so bad input was not tried" line, which several agents answered by checking the ticket's rules even though no corrupted copy was ever run. (A first try at this condition reused the probe-on solutions because the worktree was cut from a commit that contained them; it was discarded and rerun.)
+
+### Bad-data set 7: dates across days, Claude Sonnet 5.5 (2026-12-11)
+
+New tickets (bench/turf/bad7: car-rentals CSV, van-hire JSON, library-loans text log), built by a separate agent that was not shown the probe, RESULTS.md or the git log, and asked for traps centred on records whose start and end fall on different days. 14 format traps and 16 logic traps, 9 happy checks per task (month ends, a leap day, a year boundary, spans across the US and EU DST changes, ties, code-point order). The probe raised no false alarms on the Vow references (`refs-eval.mjs bad7`). A lenient Python solution per task passes every happy check and is silent on all 30 traps.
+
+Five conditions, `run-agents.mjs --set bad7 --model sonnet`, runs d1-d4, 12 solutions each. The new one, `vownd`, is a worktree at c226470: probe v2 exactly as it was before the date swap (97923fc). Cost $6.79 for 60 runs.
+
+| condition | happy | all traps loud | format (56) | logic (64) | end before start (20) |
+|---|---|---|---|---|---|
+| **Vow, probe with date swap** | 107/108 | **108/120 (90%)** | 49 (88%) | 59 (92%) | **19 (95%)** |
+| Vow, probe before date swap | 108/108 | 76/120 (63%) | 44 (79%) | 32 (50%) | 7 (35%) |
+| Python | 108/108 | 57/120 (48%) | 41 (73%) | 16 (25%) | 0 (0%) |
+| Vow, probe off | 108/108 | 52/120 (43%) | 39 (70%) | 13 (20%) | 0 (0%) |
+| TypeScript | 108/108 | 18/120 (15%) | 11 (20%) | 7 (11%) | 0 (0%) |
+
+"End before start" is the five traps where one record's end comes before its start: a car returned before it was picked up, a van back the same day or two days before it went out, a van due back before it went out, and a book returned five days before it was borrowed. No Python, TypeScript or probe-off Vow program stopped on any of the 20. The date swap is the largest single gain the probe has had: 35% to 95% on those traps, 63% to 90% overall, on one change.
+
+The one happy miss: a van-hire solution with the date swap (d2) checked for overlapping hires assuming the list was in time order, and rejected a valid input whose hires were listed out of order (`error: overlapping hires for K2`). A loud refusal of good data, not a silent wrong number, but a miss all the same.
