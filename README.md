@@ -104,6 +104,7 @@ Measured October and November 2026 (dates per row). Numbers may be out of date; 
 | Same, 4th to 6th sets (9 new tasks, 6th set 42% logic traps), with the bad-input probe in `vow test` (Claude Haiku 5.5, 36 programs each) | 68% (75%, 70%, 57%) | Python 53% (61%, 51%, 45%); Vow with the probe off 51% (55%, 58%, 39%); TypeScript 20% (27%, 19%, 14%) | 2026-11-16 |
 | Same 6th set on Claude Sonnet 5.5 (12 programs each; extra row: probe described in the guide but switched off) | 85% (logic traps 83%) | Python 39% (logic 19%); Vow probe off 35%; guide text only 35%; TypeScript 21% | 2026-11-16 |
 | 7th set, dates across days (car rentals, van hires, library loans), Claude Sonnet 5.5, after the probe learned to swap dates (12 programs each) | 90% (end-before-start 19 of 20) | Vow probe before date swap 63% (7 of 20); Python 48% (0); Vow probe off 43% (0); TypeScript 15% (0) | 2026-12-11 |
+| 8th set (referendum counts, theatre bookings, bus runs), Claude Sonnet 5.5, after fixing a probe bug that skipped tests holding their input in a variable (24 programs each) | 84% (last five rounds 92%) | Vow probe before the fix 74% (81%); old probe skipped 10 of 24 programs; Python and TypeScript not rerun | 2026-12-20 |
 | Recursive fib(32) | 0.09 s | Python 0.14 s | 2026-10-07 |
 | Agent code passing 150 fresh hidden tests per task | 99.5% | TypeScript 99.3% | 2026-10-08 |
 | Failed submissions, 3 new hard tasks (Lisp interpreter, JSON schema validator, spreadsheet), 9 runs | 1 | TypeScript 0 | 2026-10-13 |

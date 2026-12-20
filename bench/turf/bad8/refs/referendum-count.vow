@@ -1,0 +1,59 @@
+// Referendum count: yes, no and turnout per district, overall result, highest turnout. Fails loudly on any row it cannot read.
+struct Row { st, d, reg, yes, no, blank, bal }
+
+fn tally(s, what) {
+  if not matches(s, `^[0-9]+$`) { return err("bad ${what} count ${s}") }
+  return int(s)
+}
+
+fn pct(b, r) {
+  let a = 2000 * b + r
+  let t = (a - a % (2 * r)) / (2 * r)
+  return "${floor(t / 10)}.${t % 10}"
+}
+
+fn report(text) {
+  let ls = split(text, "\n")
+  if len(ls) > 0 and ls[len(ls) - 1] == "" { ls = slice(ls, 0, len(ls) - 1) }
+  if len(ls) == 0 { return err("empty input, no header") }
+  if ls[0] != "station,district,registered,yes,no,blank,ballots" { return err("bad header: ${ls[0]}") }
+  let rows = []
+  let seen = {}
+  let n = 1
+  for line in slice(ls, 1, len(ls)) {
+    n = n + 1
+    let f = split(line, ",")
+    if len(f) != 7 { return err("line ${n}: expected 7 fields, got ${len(f)}") }
+    let st = f[0]
+    let d = f[1]
+    if d == "" { return err("line ${n}: missing district") }
+    if not startsWith(st, d + "-") or not matches(slice(st, len(d) + 1, len(st)), `^[0-9]+$`) { return err("line ${n}: station ${st} does not belong to district ${d}") }
+    if has(seen, st) { return err("line ${n}: station ${st} is already on line ${seen[st]}") }
+    seen[st] = n
+    let reg = match tally(f[2], "registered") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+    let yes = match tally(f[3], "yes") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+    let no = match tally(f[4], "no") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+    let blank = match tally(f[5], "blank") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+    let bal = match tally(f[6], "ballots") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+    if reg == 0 { return err("line ${n}: ${st} has no registered voters") }
+    if yes + no + blank != bal { return err("line ${n}: yes, no and blank add up to ${yes + no + blank}, not ${bal} ballots") }
+    if bal > reg { return err("line ${n}: ${bal} ballots but only ${reg} registered voters") }
+    push(rows, Row { st: st, d: d, reg: reg, yes: yes, no: no, blank: blank, bal: bal })
+  }
+  if len(rows) == 0 { return err("no stations, there is no highest turnout") }
+  let out = []
+  for d in sort(uniq(map(rows, r => r.d))) {
+    let rs = filter(rows, r => r.d == d)
+    push(out, "${d} ${sum(map(rs, r => r.yes))} ${sum(map(rs, r => r.no))} ${pct(sum(map(rs, r => r.bal)), sum(map(rs, r => r.reg)))}")
+  }
+  push(out, "result ${sum(map(rows, r => r.yes))} ${sum(map(rows, r => r.no))} ${sum(map(rows, r => r.blank))}")
+  let top = sortWith(sortBy(rows, r => r.st), (a, b) => b.bal * a.reg - a.bal * b.reg)[0]
+  push(out, "highest ${top.st} ${pct(top.bal, top.reg)}")
+  return ok(out)
+}
+
+let input = match readAll() { ok(t) => t err(e) => "" }
+match report(input) {
+  ok(out) => { for l in out { print(l) } }
+  err(e) => print("error: ${e}")
+}

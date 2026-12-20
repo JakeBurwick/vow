@@ -1,0 +1,90 @@
+// Bus runs: minutes, passengers and peak load per run, busiest stop, fullest run. Fails loudly on any line it cannot read.
+struct Run { id, from, to, ended, cap, on, now, peak }
+struct Rank { id, n }
+
+fn tally(s, what) {
+  if not matches(s, `^[0-9]+$`) { return err("bad ${what} ${s}") }
+  return int(s)
+}
+
+fn clock(s) {
+  if not matches(s, `^([01][0-9]|2[0-3]):[0-5][0-9]$`) { return err("bad time ${s}") }
+  let h = int(slice(s, 0, 2))?
+  let m = int(slice(s, 3, 5))?
+  return ok(h * 60 + m)
+}
+
+fn first(xs) {
+  let top = sortBy(sortBy(xs, x => x.id), x => -x.n)[0]
+  return "${top.id} ${top.n}"
+}
+
+fn report(text) {
+  let ls = split(text, "\n")
+  if len(ls) > 0 and ls[len(ls) - 1] == "" { ls = slice(ls, 0, len(ls) - 1) }
+  let want = {"start": 4, "stop": 6, "end": 3}
+  let runs = {}
+  let stops = {}
+  let seen = {}
+  let prev = 0
+  let n = 0
+  for line in ls {
+    n = n + 1
+    let f = split(line, " ")
+    if len(f) < 3 { return err("line ${n}: expected at least 3 fields, got ${len(f)}") }
+    let t = match clock(f[0]) { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+    if t < prev { return err("line ${n}: ${f[0]} is earlier than the line before it") }
+    prev = t
+    let id = f[1]
+    let ev = f[2]
+    if id == "" { return err("line ${n}: missing run id") }
+    if not has(want, ev) { return err("line ${n}: unknown event ${ev}") }
+    if len(f) != want[ev] { return err("line ${n}: expected ${want[ev]} fields for ${ev}, got ${len(f)}") }
+    if ev == "start" {
+      if has(runs, id) { return err("line ${n}: run ${id} has already started") }
+      let cap = match tally(f[3], "capacity") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+      if cap == 0 { return err("line ${n}: bad capacity 0") }
+      runs[id] = Run { id: id, from: t, to: t, ended: false, cap: cap, on: 0, now: 0, peak: 0 }
+      continue
+    }
+    if not has(runs, id) { return err("line ${n}: ${ev} for run ${id}, which is not under way") }
+    let r = runs[id]
+    if r.ended { return err("line ${n}: ${ev} for run ${id}, which is not under way") }
+    if ev == "end" {
+      if r.now != 0 { return err("line ${n}: run ${id} ends with ${r.now} passengers still aboard") }
+      r.to = t
+      r.ended = true
+      runs[id] = r
+      continue
+    }
+    let stop = f[3]
+    if stop == "" { return err("line ${n}: missing stop name") }
+    let on = match tally(f[4], "boarding count") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+    let off = match tally(f[5], "alighting count") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+    if has(seen, "${id} ${stop}") { return err("line ${n}: run ${id} has already called at ${stop}") }
+    seen["${id} ${stop}"] = true
+    if off > r.now { return err("line ${n}: ${off} get off run ${id}, which has only ${r.now} aboard") }
+    r.now = r.now + on - off
+    if r.now > r.cap { return err("line ${n}: ${r.now} aboard run ${id}, which has room for ${r.cap}") }
+    r.on = r.on + on
+    r.peak = max(r.peak, r.now)
+    runs[id] = r
+    if not has(stops, stop) { stops[stop] = 0 }
+    stops[stop] = stops[stop] + on + off
+  }
+  if len(keys(runs)) == 0 { return err("no runs, there is no fullest run") }
+  for r in values(runs) {
+    if not r.ended { return err("run ${r.id} never ends") }
+  }
+  if len(keys(stops)) == 0 { return err("no stops, there is no busiest stop") }
+  let out = map(sortBy(values(runs), r => r.id), r => "${r.id} ${r.to - r.from} ${r.on} ${r.peak}")
+  push(out, "busiest ${first(map(keys(stops), s => Rank { id: s, n: stops[s] }))}")
+  push(out, "fullest ${first(map(values(runs), r => Rank { id: r.id, n: floor(r.peak * 100 / r.cap) }))}")
+  return ok(out)
+}
+
+let input = match readAll() { ok(t) => t err(e) => "" }
+match report(input) {
+  ok(out) => { for l in out { print(l) } }
+  err(e) => print("error: ${e}")
+}

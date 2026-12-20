@@ -317,7 +317,13 @@ function parseIsoDate(s) {
 // The I/O a program sees inside run(args, stdin) from a test: print is captured into `lines`,
 // args() is the given list, readLine/readAll read the given text exactly like the CLI reads
 // standard input (a partial last line still counts; \r\n is one newline; err at the end).
+// Every run(args, stdin) a test makes passes through testIO on both backends, so this is where
+// the bad-input probe (lang/probe.js) learns which inputs the tests use, however they are written
+// (a literal in the call, a let, a helper, a loop). Null: not recording.
+export const runRecorder = { inputs: null };
+
 export function testIO(argv, stdin, lines) {
+  runRecorder.inputs?.push({ args: [...argv], stdin });
   let buf = stdin;
   return {
     print: (args) => { lines.push(args.map(a => display(a)).join(' ')); return UNIT; },

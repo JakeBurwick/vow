@@ -6,7 +6,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { check } from '../lang/checker.js';
 import { loadCode } from './server-load.js';
-import { createRun } from '../lang/interp.js';
+import { createRun, runRecorder } from '../lang/interp.js';
 import { VowError, formatDiag } from '../lang/diagnostics.js';
 import { runTests, formatReport } from '../lang/testing.js';
 import { probe, formatProbe } from '../lang/probe.js';
@@ -38,6 +38,7 @@ try {
     },
   });
   if (mode === 'test') {
+    runRecorder.inputs = [];
     const results = await runTests(tests, { src, filter });
     let { text, code: exit } = formatReport(results, { total: tests.length, filter });
     // the bad-input probe (lang/probe.js) reruns the program as a process, so it needs a file:
@@ -46,7 +47,7 @@ try {
       const f = join(path ? dirname(path) : tmpdir(), `.vow-probe-${process.pid}-${Date.now()}.vow`);
       writeFileSync(f, code);
       try {
-        const p = formatProbe(await probe(f, ast, effects));
+        const p = formatProbe(await probe(f, runRecorder.inputs, effects));
         if (p.text) text += '\n' + p.text.replaceAll('vow test --no-probe FILE', 'vow_test with a filter, or vow test --no-probe FILE on the CLI');
         if (p.code) exit = p.code;
       } finally { try { unlinkSync(f); } catch {} }

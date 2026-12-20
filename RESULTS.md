@@ -450,3 +450,15 @@ Five conditions, `run-agents.mjs --set bad7 --model sonnet`, runs d1-d4, 12 solu
 "End before start" is the five traps where one record's end comes before its start: a car returned before it was picked up, a van back the same day or two days before it went out, a van due back before it went out, and a book returned five days before it was borrowed. No Python, TypeScript or probe-off Vow program stopped on any of the 20. The date swap is the largest single gain the probe has had: 35% to 95% on those traps, 63% to 90% overall, on one change.
 
 The one happy miss: a van-hire solution with the date swap (d2) checked for overlapping hires assuming the list was in time order, and rejected a valid input whose hires were listed out of order (`error: overlapping hires for K2`). A loud refusal of good data, not a silent wrong number, but a miss all the same.
+### Probe fix: tests that hold their input in a variable (2026-12-20)
+
+Until 3a26cf0 the probe only read inputs written literally inside a test's `run(...)` call. Agents usually write `let inp = "..."` and then `run([], inp)`; the probe then saw no input, skipped the program and printed "no test runs the whole program". In the saved bad6 and bad7 Sonnet solutions, 13 of 36 Vow programs were skipped that way, so every earlier probe-on number was measured with a probe that often did not run. The fix records the inputs as the tests run, on both backends. The same commit adds three corruptions (an event in a log repeated, a thing's first two events swapped, a log cut to its first line when that leaves a result line without an answer); none of them flags any of the 21 Vow references of sets 1-7 or set 8. 8b20f1b rewords the report: Sonnet agents read "unless the ticket says what to print" as permission to leave a flag unanswered.
+
+Fresh set bad8 (referendum-count CSV, theatre-seats JSON, bus-runs text log; 5 format and 5 logic traps each), built by a separate agent not shown the probe. Claude Sonnet 5.5, 8 runs per task and condition. `vowlit` is a worktree at 9eae227 (the probe before the fix). Runs d1-d3 of the fixed condition used the old report wording, d4-d8 the new one. A weekly usage limit stopped the first batch; the cut-off runs were deleted and rerun.
+
+| condition | happy | all traps loud | referendum | theatre | bus |
+|---|---|---|---|---|---|
+| **probe, fixed** | 214/216 | **202/240 (84%)** | 67/80 | 70/80 | 65/80 |
+| probe before the fix | 216/216 | 177/240 (74%) | 70/80 | 57/80 | 50/80 |
+
+By round: d1-d3 (same report wording) fixed 64/90, before 56/90; d4-d8 (new wording) fixed 138/150 (92%), before 121/150 (81%). With the old probe, 10 of the 24 programs got "no test runs the whole program" and 2 had no tests. Two fixed-condition bus-runs programs (d5, d7) refused valid input that has no final newline, reading it as a cut-off line: loud on good data, not a silent wrong answer, but a miss. 6 of the 24 fixed-condition programs still end with a probe flag the agent left unanswered.

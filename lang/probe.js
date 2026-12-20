@@ -25,26 +25,6 @@ const MAX_CORRUPTIONS = 60;
 const CONCURRENCY = 6;
 const TIMEOUT_MS = 8000;
 
-// ---------- the inputs the tests already use ----------
-
-// Only literal calls count: run(["a", "b"], "text"). Anything computed is skipped.
-export function testInputs(ast) {
-  const found = [];
-  const visit = (n) => {
-    if (!n || typeof n !== 'object') return;
-    if (Array.isArray(n)) { n.forEach(visit); return; }
-    if (n.t === 'Call' && n.callee === 'run' && n.args?.length === 2) {
-      const [a, s] = n.args;
-      if (a.t === 'ListLit' && a.items.every(i => i.t === 'Str') && s.t === 'Str') {
-        found.push({ args: a.items.map(i => i.value), stdin: s.value });
-      }
-    }
-    for (const k in n) if (k !== 'calleeNode' && k !== 'nameTok') visit(n[k]);
-  };
-  for (const st of ast.stmts) if (st.t === 'Test') visit(st.body);
-  return found;
-}
-
 const key = (inp) => JSON.stringify([inp.args, inp.stdin]);
 
 // ---------- corruptions ----------
@@ -193,11 +173,41 @@ function textCorruptions(text) {
   const reorder = (what, t) => out.push({ what, text: t, reorder: true });
   if (data.length > 1) reorder(`lines ${data[0] + 1} and ${data[1] + 1} swapped`, swap(data[0], data[1]));
   if (data.length > 2) reorder(`lines ${data[data.length - 2] + 1} and ${data[data.length - 1] + 1} swapped`, swap(data[data.length - 2], data[data.length - 1]));
+  // a log with several lines per thing (a ticket opened, then closed): break one thing's order
+  const ev = comma ? null : eventLines(data.map(i => ({ i, fs: fieldsOf(lines[i]) })));
+  if (ev) {
+    const [a, b, z] = [ev.idx[0], ev.idx[1], ev.idx[ev.idx.length - 1]];
+    const again = (i) => { const ls = [...lines]; ls.splice(i + 1, 0, lines[i]); return join(ls); };
+    reorder(`lines ${a + 1} and ${b + 1} (both ${ev.id}) swapped`, swap(a, b));
+    add(`line ${a + 1} (the first ${ev.id} line) appears twice`, again(a));
+    add(`line ${z + 1} (the last ${ev.id} line) appears twice`, again(z));
+  }
+  // one line alone is usually fine, so it counts only when a result line disappears with it
+  if (data.length > 1) out.push({ what: `only line ${lineNo}, no other data`, text: join(lines.slice(0, dataIdx + 1)), lost: true });
   const nums = row.map((f, i) => i).filter(i => isNum(row[i]));
   const dates = row.map((f, i) => i).filter(i => isDate(row[i]) || isStamp(row[i]));
   if (dates.length > 1 && row[dates[0]].trim() !== row[dates[1]].trim()) add(`line ${lineNo}: dates in fields ${dates[0] + 1} and ${dates[1] + 1} swapped (the later one now comes first)`, withRow(row.map((x, j) => j === dates[0] ? row[dates[1]] : j === dates[1] ? row[dates[0]] : x)));
   if (nums.length > 1 && row[nums[0]] !== row[nums[1]]) add(`line ${lineNo}: fields ${nums[0] + 1} and ${nums[1] + 1} swapped`, withRow(row.map((x, j) => j === nums[0] ? row[nums[1]] : j === nums[1] ? row[nums[0]] : x)));
   return out;
+}
+
+// In a log, the field that names the thing each line is about: not a value, shared by several
+// lines, with the most distinct names. Returns its first repeated name and that name's lines.
+// Lines that carry a measurement (12.5, 120ms) are readings, not events: two equal readings are
+// fine, and correct programs accept them.
+const isClock = (s) => /^\d{1,2}:\d{2}(:\d{2})?$/.test(s.trim());
+function eventLines(rows) {
+  if (rows.some(r => r.fs.some(f => isNum(f) || UNIT.test(f)))) return null;
+  let best = null;
+  const width = Math.min(...rows.map(r => r.fs.length));
+  for (let f = 0; f < width; f++) {
+    if (rows.some(r => isDate(r.fs[f]) || isStamp(r.fs[f]) || isClock(r.fs[f]))) continue;
+    const by = new Map();
+    for (const r of rows) by.set(r.fs[f], [...(by.get(r.fs[f]) ?? []), r.i]);
+    const rep = [...by].find(([, idx]) => idx.length > 1);
+    if (rep && by.size > 1 && (!best || by.size > best.size)) best = { size: by.size, id: rep[0], idx: rep[1] };
+  }
+  return best;
 }
 
 // Every corruption of every slot of one input: each arg, then stdin.
@@ -213,7 +223,7 @@ function corruptionsOf(inp) {
       if (isNum(s.v)) cs.push({ what: `is "12a"`, text: '12a' }, { what: 'is empty', text: '' });
       else if (isDate(s.v)) cs.push({ what: 'is the impossible date 2026-02-30', text: '2026-02-30' });
     }
-    for (const c of cs) out.push({ what: `${s.label}: ${c.what}`, input: s.set(c.text), slot: s.label, reorder: !!c.reorder });
+    for (const c of cs) out.push({ what: `${s.label}: ${c.what}`, input: s.set(c.text), slot: s.label, reorder: !!c.reorder, lost: !!c.lost });
   }
   return out;
 }
@@ -235,6 +245,21 @@ function runOnce(file, inp) {
 
 const sameLines = (a, b) => a.split('\n').sort().join('\n') === b.split('\n').sort().join('\n');
 
+// A result line whose first word is the program's own (longest, busiest, total: not a name from the
+// input) that is gone, or holds "none" or a dash where its answer was: there was no answer to give.
+const BLANK = /^(none|null|nan|n\/a|-+|infinity|-infinity)$/i;
+function lostAnswer(base, r, inp) {
+  const from = inp.args.join(' ') + ' ' + inp.stdin;
+  const now = r.stdout.split('\n');
+  const holed = (l) => /\S\s{2,}\S|\s$/.test(l); // "longest  0": the name printed as nothing
+  return base.stdout.split('\n').some((was) => {
+    const [label, ...rest] = was.trim().split(/\s+/);
+    if (!rest.length || !/^[a-z]/i.test(label) || from.includes(label) || LOUD.test(was)) return false; // a gone error line is no loss
+    const line = now.find(l => l.trim().split(/\s+/)[0] === label);
+    return line === undefined || (holed(line) && !holed(was)) || line.trim().split(/\s+/).slice(1).some(w => BLANK.test(w));
+  });
+}
+
 async function pool(items, n, fn) {
   const out = new Array(items.length);
   let next = 0;
@@ -253,10 +278,10 @@ const loud = (r, base) => {
   return r.stdout.split('\n').some(l => !normal.has(l) && LOUD.test(l));
 };
 
+// inputs: every { args, stdin } the passing tests gave run(...), recorded as they ran.
 // Returns { skipped: reason } or { tried, silent: [{ what, input, output }] }.
-export async function probe(file, ast, effects) {
+export async function probe(file, inputs, effects) {
   if (effects.size) return { skipped: `this program uses ${[...effects.keys()].join(', ')}; the probe only runs programs that cannot reach the outside world` };
-  const inputs = testInputs(ast);
   if (!inputs.length) return { noRun: true };
   const covered = new Set(inputs.map(key));
 
@@ -280,7 +305,7 @@ export async function probe(file, ast, effects) {
       const k = key(c.input);
       if (covered.has(k) || seenInputs.has(k)) continue;
       seenInputs.add(k);
-      jobs.push({ ...c, base: b.run });
+      jobs.push({ ...c, base: b.run, from: b.inp });
     }
   }
   const chosen = jobs.slice(0, MAX_CORRUPTIONS);
@@ -292,6 +317,7 @@ export async function probe(file, ast, effects) {
     if (r.stdout === j.base.stdout) return; // the corrupted value never mattered
     // swapped lines that only reorder the output: the program treats each line on its own
     if (j.reorder && sameLines(r.stdout, j.base.stdout)) return;
+    if (j.lost && !lostAnswer(j.base, r, j.from)) return;
     silent.push({ what: j.what, input: j.input, output: r.stdout });
   });
   return { tried: chosen.length, silent };
@@ -318,7 +344,8 @@ export function formatProbe(res) {
   const ex = res.silent.map(x => x.input).sort((a, b) => size(a) - size(b))[0];
   lines.push(
     '  A normal-looking answer built from bad data hides the problem from whoever reads the output.',
-    '  Likely fix: unless the ticket says what to print for input like this, stop with an error. Parse with a',
+    '  A ticket that says nothing about input like this is not permission to answer it: it is exactly the',
+    '  case to stop on. Likely fix: stop with an error. Parse with a',
     '  function that returns a Result and use ? at the top level (it ends the program with "error: ..." and',
     '  exit 1), or eprint the reason and exit(1). For an empty list, there is no max, min, best or average.',
     '  If a normal answer really is right for one of these, add a test that expects it, e.g.',

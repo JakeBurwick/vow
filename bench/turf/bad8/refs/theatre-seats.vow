@@ -1,0 +1,83 @@
+// Theatre seats: sold and free seats per row, takings, largest booking. Fails loudly on any record it cannot read.
+struct Sale { name, n }
+
+fn whole(j, what) {
+  let v = match jsonNum(j) { ok(x) => x err(e) => { return err("missing or bad ${what} ${j}") } }
+  if not isInt(v) { return err("bad ${what} ${j}") }
+  return ok(v)
+}
+
+fn word(j, what) {
+  let s = match jsonStr(j) { ok(x) => x err(e) => { return err("missing or bad ${what} ${j}") } }
+  if s == "" { return err("missing ${what}") }
+  return ok(s)
+}
+
+fn report(text) {
+  let data = match parseJson(text) { ok(j) => j err(e) => { return err(e) } }
+  if jsonType(data) != "object" { return err("expected a JSON object") }
+  if jsonType(field(data, "rows")) != "array" { return err("missing rows list") }
+  if jsonType(field(data, "fares")) != "object" { return err("missing fares object") }
+  if jsonType(field(data, "bookings")) != "array" { return err("missing bookings list") }
+  let order = []
+  let size = {}
+  let sold = {}
+  let i = 0
+  for r in jsonList(field(data, "rows")) {
+    i = i + 1
+    let name = match word(field(r, "row"), "row name") { ok(x) => x err(e) => { return err("row ${i}: ${e}") } }
+    if has(size, name) { return err("row ${i}: row ${name} is listed twice") }
+    let n = match whole(field(r, "seats"), "number of seats") { ok(x) => x err(e) => { return err("row ${i}: ${e}") } }
+    if n < 1 { return err("row ${i}: bad number of seats ${n}") }
+    push(order, name)
+    size[name] = n
+    sold[name] = 0
+  }
+  let fares = {}
+  for k in jsonKeys(field(data, "fares")) {
+    let p = match whole(field(field(data, "fares"), k), "price") { ok(x) => x err(e) => { return err("fare ${k}: ${e}") } }
+    if p < 0 { return err("fare ${k}: bad price ${p}") }
+    fares[k] = p
+  }
+  let taken = {}
+  let takings = 0
+  let sales = []
+  i = 0
+  for b in jsonList(field(data, "bookings")) {
+    i = i + 1
+    let name = match word(field(b, "name"), "name") { ok(x) => x err(e) => { return err("booking ${i}: ${e}") } }
+    let row = match word(field(b, "row"), "row") { ok(x) => x err(e) => { return err("booking ${i}: ${e}") } }
+    let fare = match word(field(b, "fare"), "fare") { ok(x) => x err(e) => { return err("booking ${i}: ${e}") } }
+    if not has(size, row) { return err("booking ${i}: row ${row} is not one of the rows") }
+    if not has(fares, fare) { return err("booking ${i}: fare ${fare} is not one of the fares") }
+    let a = match whole(field(b, "first"), "first seat") { ok(x) => x err(e) => { return err("booking ${i}: ${e}") } }
+    let z = match whole(field(b, "last"), "last seat") { ok(x) => x err(e) => { return err("booking ${i}: ${e}") } }
+    if a > z { return err("booking ${i}: first seat ${a} is after last seat ${z}") }
+    if a < 1 or z > size[row] { return err("booking ${i}: seats ${a} to ${z} are not all in row ${row}, which has seats 1 to ${size[row]}") }
+    for s in range(a, z + 1) {
+      let key = "${s} ${row}"
+      if has(taken, key) { return err("booking ${i}: seat ${s} in row ${row} is already sold in booking ${taken[key]}") }
+      taken[key] = i
+    }
+    let n = z - a + 1
+    sold[row] = sold[row] + n
+    takings = takings + n * fares[fare]
+    push(sales, Sale { name: name, n: n })
+  }
+  if len(sales) == 0 { return err("no bookings, there is no largest booking") }
+  let out = map(order, r => "${r} ${sold[r]} ${size[r] - sold[r]}")
+  push(out, "takings ${floor(takings / 100)}.${padLeft(str(takings % 100), 2, "0")}")
+  let top = sortBy(sortBy(sales, s => s.name), s => -s.n)[0]
+  push(out, "largest ${top.name} ${top.n}")
+  return ok(out)
+}
+
+let a = args()
+if len(a) < 1 {
+  print("error: missing argument")
+} else {
+  match report(a[0]) {
+    ok(out) => { for l in out { print(l) } }
+    err(e) => print("error: ${e}")
+  }
+}

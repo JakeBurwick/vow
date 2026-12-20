@@ -1104,6 +1104,12 @@ for (const [dir, needles] of moduleDiagTests) {
   const stayBody = 'let all = readAll()?\nfor line in lines(all) {\n  let f = split(line, ",")\n  if f[0] != "patient" {\nCHECK    print("${f[0]} in ${f[1]} out ${f[2]}")\n  }\n}\ntest "one stay" { expectEq(run([], "patient,admit,discharge\\nP1,2026-03-01,2026-03-04\\n"), "P1 in 2026-03-01 out 2026-03-04\\n") }\n';
   const staySilent = prog('stay-silent', stayBody.replace('CHECK', ''));
   const stayLoud = prog('stay-loud', stayBody.replace('CHECK', '    if f[2] < f[1] {\n      print("error: ${f[0]} discharged before admission")\n      exit(1)\n    }\n'));
+  // the same silent program, its test written the way agents write it: the input in a let, or built by a helper
+  const viaLet = prog('probe-let', stayBody.replace('CHECK', '').replace('{ expectEq(run([], "patient,admit,discharge\\nP1,2026-03-01,2026-03-04\\n"), ', '{\n  let inp = "patient,admit,discharge\\nP1,2026-03-01,2026-03-04\\n"\n  expectEq(run([], inp), ').replace('03-04\\n") }', '03-04\\n")\n}'));
+  const viaFn = prog('probe-fn', stayBody.replace('CHECK', '').replace('run([], "patient,admit,discharge\\nP1,2026-03-01,2026-03-04\\n")', 'run([], sheet("P1,2026-03-01,2026-03-04"))') + 'fn sheet(row) { return "patient,admit,discharge\\n${row}\\n" }\n');
+  // an event log: counts closes without asking whether the ticket is open
+  const logBody = 'let seen = {}\nlet closed = 0\nlet last = ""\nfor line in lines(readAll()?) {\n  let f = split(line, " ")\n  if len(f) != 3 { exit(1) }\n  if f[2] == "closed" {\n    closed = closed + 1\n    last = f[1]\n  }\n}\nprint("finished ${closed}")\nif closed > 0 { print("latest ${last}") }\ntest "log" { expectEq(run([], "2026-03-02 T-1 opened\\n2026-03-03 T-2 opened\\n2026-03-04 T-1 closed\\n"), "finished 1\\nlatest T-1\\n") }\n'.replace('let seen = {}\n', '');
+  const logF = prog('probe-log', logBody);
   const modMain = join(here, 'compile-test', 'modules', 'tests', 'main.vow');
   const modGeo = join(here, 'compile-test', 'modules', 'tests', 'geo.vow');
   checks.push(
@@ -1123,6 +1129,11 @@ for (const [dir, needles] of moduleDiagTests) {
     ['EXAMPLES.md temperature-converter: the stated normal run', cli([tempF, '100C', '50F', 'abcC', '7']), r => r.status === 0 && r.stdout === '100C = 212F\n50F = 10C\nerror: not a number: abcC\nerror: unknown unit: 7\n'],
     ['probe: two dates in one line trading places is flagged when the program stays silent', cli(['test', staySilent]), r => r.status === 1 && r.stdout.includes('dates in fields 2 and 3 swapped') && r.stdout.includes('only the header line')],
     ['probe: a program that rejects a discharge before its admission is not flagged for the swap', cli(['test', stayLoud]), r => r.status === 1 && !r.stdout.includes('swapped')],
+    ['probe: a test input held in a let is probed (compiled)', cli(['test', viaLet]), r => r.status === 1 && r.stdout.includes('dates in fields 2 and 3 swapped')],
+    ['probe: a test input held in a let is probed (--interp)', cli(['--interp', 'test', viaLet]), r => r.status === 1 && r.stdout.includes('dates in fields 2 and 3 swapped')],
+    ['probe: a test input built by a helper is probed', cli(['test', viaFn]), r => r.status === 1 && r.stdout.includes('dates in fields 2 and 3 swapped')],
+    ['probe: an event log with an event repeated is flagged', cli(['test', logF]), r => r.status === 1 && r.stdout.includes('line 3 (the last T-1 line) appears twice')],
+    ['probe: one line alone is flagged when a result line vanishes', cli(['test', logF]), r => r.status === 1 && r.stdout.includes('only line 1, no other data')],
     ['exit(1) stops the program with that exit code, output kept (compiled)', cli([exitF, '12a']), r => r.status === 1 && r.stdout === 'error: bad qty 12a\n'],
     ['exit(1) on --interp', cli(['--interp', exitF, '12a']), r => r.status === 1 && r.stdout === 'error: bad qty 12a\n'],
     ['exit(0) ends early with status 0', cli([exitF, '500']), r => r.status === 0 && r.stdout === 'qty 500\n'],

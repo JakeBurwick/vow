@@ -14,7 +14,7 @@ import { readSync, writeSync, readFileSync } from 'node:fs';
 import process from 'node:process';
 import { createServer } from 'node:http';
 import { check } from './lang/checker.js';
-import { createRun } from './lang/interp.js';
+import { createRun, runRecorder } from './lang/interp.js';
 import { createCompiledRun } from './lang/runtime.js';
 import { VowError, formatDiag, nodeLoc } from './lang/diagnostics.js';
 import { loadProgram, nodeHost } from './lang/modules.js';
@@ -367,12 +367,13 @@ try {
   if (testMode) {
     // every test block, one line each as it finishes, then a summary; exit 1 unless all passed
     const tests = compiled ? compiled.tests : createRun(src, ast, runOpts).tests;
+    runRecorder.inputs = [];
     const results = await runTests(tests, { src, filter: testFilter, onResult: (r) => printLine(formatResult(r)) });
     const s = summary(results, { total: tests.length, filter: testFilter, file });
     printLine(s.line);
     // the probe only means something once every test passes, and only on the whole suite
     if (s.code === 0 && !noProbe && testFilter == null) {
-      const p = formatProbe(await probe(file, ast, effects));
+      const p = formatProbe(await probe(file, runRecorder.inputs, effects));
       if (p.text) printLine(p.text);
       process.exit(p.code);
     }

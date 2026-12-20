@@ -724,6 +724,19 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
       </div>
 
       <div class="bench-item">
+        <h3 class="result-h">Bad input probe: fixed</h3>
+        <p class="result-note">We found a bug in the probe. It only read test inputs written directly inside the test's run(...) call. AI agents usually put the input in a variable first, and then the probe skipped the program and said no test ran the whole program. In the 36 saved Vow programs from the two sets before this one, 13 were skipped this way, so the earlier probe numbers on this page were measured with a probe that often did not run. Those numbers stay up as measured. The fix on December 17, 2026 records the inputs as the tests run. It also added checks for a log where one event appears twice and for a log cut down to one line. It also reworded the probe's warning, because agents read the old wording as permission to leave a warning unanswered. A separate agent that was not shown the probe built three new tasks: referendum counts in CSV format, theatre seat bookings in JSON format, and bus runs in a text log. Claude Sonnet 5.5 wrote 24 programs per row.</p>
+        <div class="result-wrap"><table class="result">
+          <thead><tr><th scope="col">version</th><th scope="col">all bad data</th><th scope="col">last five rounds</th><th scope="col">valid input</th></tr></thead>
+          <tbody>
+            <tr><td>Vow, probe fixed</td><td class="best">84%</td><td class="best">92%</td><td>214 of 216</td></tr>
+            <tr><td>Vow, probe before the fix</td><td>74%</td><td>81%</td><td class="best">216 of 216</td></tr>
+          </tbody>
+        </table></div>
+        <p class="result-note">The fixed probe flagged 202 of 240 bad-data cases (84 percent). The probe before the fix flagged 177 of 240 (74 percent). In the last five rounds, which also had the reworded warning, the fixed probe flagged 92 percent and the old probe 81 percent. The old probe skipped 10 of its 24 programs. On valid input, the old probe's programs passed 216 of 216 tests, the fixed probe's programs passed 214 of 216: two bus programs stopped with an error on a valid log whose last line had no line break at the end. Python and TypeScript were not rerun on this set, so this card shows data for only the two versions of the probe.</p>
+      </div>
+
+      <div class="bench-item">
         <h3 class="result-h">Speed: recursive fib(32)</h3>
         <p class="result-note">Measured Oct 7, 2026.</p>
         <div class="result-wrap"><table class="result">
