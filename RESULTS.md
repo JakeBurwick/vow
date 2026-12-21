@@ -462,3 +462,14 @@ Fresh set bad8 (referendum-count CSV, theatre-seats JSON, bus-runs text log; 5 f
 | probe before the fix | 216/216 | 177/240 (74%) | 70/80 | 57/80 | 50/80 |
 
 By round: d1-d3 (same report wording) fixed 64/90, before 56/90; d4-d8 (new wording) fixed 138/150 (92%), before 121/150 (81%). With the old probe, 10 of the 24 programs got "no test runs the whole program" and 2 had no tests. Two fixed-condition bus-runs programs (d5, d7) refused valid input that has no final newline, reading it as a cut-off line: loud on good data, not a silent wrong answer, but a miss. 6 of the 24 fixed-condition programs still end with a probe flag the agent left unanswered.
+
+Python and TypeScript on the same bad8 tickets, prompts and scoring (Claude Sonnet 5.5, runs d1-d8, 24 programs each, run 2026-12-20 after the probe rows):
+
+| condition | happy | all traps loud | referendum | theatre | bus |
+|---|---|---|---|---|---|
+| **Vow, probe fixed** | 214/216 | **202/240 (84%)** | 67/80 | 70/80 | 65/80 |
+| Vow, probe before the fix | 216/216 | 177/240 (74%) | 70/80 | 57/80 | 50/80 |
+| Python | 216/216 | 107/240 (45%) | 24/80 | 47/80 | 36/80 |
+| TypeScript | 216/216 | 67/240 (28%) | 24/80 | 34/80 | 8/80 |
+
+No Python or TypeScript program was loud on every trap; 15 of the 24 fixed-probe Vow programs were. Python and TypeScript kept every happy check; the fixed-probe Vow row lost two (the bus-runs programs that refused a log without a final newline).
