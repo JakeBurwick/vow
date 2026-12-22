@@ -1137,6 +1137,8 @@ for (const [dir, needles] of moduleDiagTests) {
     ['probe: an event log with an event repeated is flagged', cli(['test', logF]), r => r.status === 1 && r.stdout.includes('line 3 (the last T-1 line) appears twice')],
     ['probe: one line alone is flagged when a result line vanishes', cli(['test', logF]), r => r.status === 1 && r.stdout.includes('only line 1, no other data')],
     ['probe: refusing valid input without a final line break is reported', cli(['test', strictNl]), r => r.status === 1 && r.stdout.includes('valid input written another way got a different answer')],
+    ['probe: a report with flags ends on the verdict, not on the off switch', cli(['test', logF]), r => /✗ vow test FAILED: the tests pass, the probe does not\. .* so the program is not finished\.\n$/.test(r.stdout) && !r.stdout.includes('--no-probe')],
+    ['probe: a refused valid input ends on the same verdict', cli(['test', strictNl]), r => /✗ vow test FAILED: .*The input above is still open.*\n$/.test(r.stdout)],
     ['exit(1) stops the program with that exit code, output kept (compiled)', cli([exitF, '12a']), r => r.status === 1 && r.stdout === 'error: bad qty 12a\n'],
     ['exit(1) on --interp', cli(['--interp', exitF, '12a']), r => r.status === 1 && r.stdout === 'error: bad qty 12a\n'],
     ['exit(0) ends early with status 0', cli([exitF, '500']), r => r.status === 0 && r.stdout === 'qty 500\n'],

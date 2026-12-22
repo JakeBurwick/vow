@@ -1,0 +1,61 @@
+// Grain silos: tonnes in, out and held per farm, total held, highest level. Fails loudly on any row it cannot read.
+struct Silo { id, farm, entry, level, high }
+struct Farm { name, loaded, drawn }
+
+fn hundredths(s, what) {
+  if not matches(s, `^[0-9]+\.[0-9]{2}$`) { return err("bad ${what} ${s}") }
+  return int(replace(s, ".", ""))
+}
+
+fn show(c) { return "${floor(c / 100)}.${padLeft(str(c % 100), 2, "0")}" }
+
+fn report(text) {
+  let ls = split(text, "\n")
+  if len(ls) > 0 and ls[len(ls) - 1] == "" { ls = slice(ls, 0, len(ls) - 1) }
+  if len(ls) == 0 { return err("empty input, no header") }
+  if ls[0] != "silo,farm,entry,kind,tonnes,level" { return err("bad header: ${ls[0]}") }
+  let silos = {}
+  let farms = {}
+  let n = 1
+  for line in slice(ls, 1, len(ls)) {
+    n = n + 1
+    let f = split(line, ",")
+    if len(f) != 6 { return err("line ${n}: expected 6 fields, got ${len(f)}") }
+    let id = f[0]
+    let br = f[1]
+    let kind = f[3]
+    if id == "" { return err("line ${n}: missing silo") }
+    if br == "" { return err("line ${n}: missing farm") }
+    if kind != "in" and kind != "out" { return err("line ${n}: unknown kind ${kind}, expected in or out") }
+    let entry = match int(f[2]) { ok(v) => v err(e) => { return err("line ${n}: bad entry number ${f[2]}") } }
+    let tonnes = match hundredths(f[4], "tonnes") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+    let level = match hundredths(f[5], "level") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+    if tonnes == 0 { return err("line ${n}: bad tonnes 0.00") }
+    if not has(silos, id) { silos[id] = Silo { id: id, farm: br, entry: 0, level: 0, high: 0 } }
+    let a = silos[id]
+    if a.farm != br { return err("line ${n}: silo ${id} is at farm ${a.farm}, not ${br}") }
+    if entry != a.entry + 1 { return err("line ${n}: expected entry ${a.entry + 1} of silo ${id}, got ${entry}") }
+    let now = if kind == "in" { a.level + tonnes } else { a.level - tonnes }
+    if now != level { return err("line ${n}: level ${f[5]} does not follow from ${show(a.level)} and ${kind} of ${f[4]}") }
+    a.entry = entry
+    a.level = now
+    a.high = max(a.high, now)
+    silos[id] = a
+    if not has(farms, br) { farms[br] = Farm { name: br, loaded: 0, drawn: 0 } }
+    let b = farms[br]
+    if kind == "in" { b.loaded = b.loaded + tonnes } else { b.drawn = b.drawn + tonnes }
+    farms[br] = b
+  }
+  if len(keys(silos)) == 0 { return err("no entries, there is no highest level") }
+  let out = map(sortBy(values(farms), b => b.name), b => "${b.name} ${show(b.loaded)} ${show(b.drawn)} ${show(b.loaded - b.drawn)}")
+  push(out, "total ${show(sum(map(values(silos), a => a.level)))}")
+  let top = sortBy(sortBy(values(silos), a => a.id), a => -a.high)[0]
+  push(out, "highest ${top.id} ${show(top.high)}")
+  return ok(out)
+}
+
+let input = match readAll() { ok(t) => t err(e) => "" }
+match report(input) {
+  ok(out) => { for l in out { print(l) } }
+  err(e) => print("error: ${e}")
+}

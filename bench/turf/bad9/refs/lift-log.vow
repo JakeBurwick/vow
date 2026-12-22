@@ -1,0 +1,91 @@
+// Lift log: trips, floors, moving seconds and spare kilograms per lift, busiest floor, longest trip. Fails loudly on any line it cannot read.
+struct Lift { id, limit, at, moving, to, left, trips, floors, secs, load, slowest }
+struct Stop { floor, n }
+
+fn whole(s, what) {
+  if not matches(s, `^[0-9]+$`) { return err("bad ${what} ${s}") }
+  return int(s)
+}
+
+fn clock(s) {
+  if not matches(s, `^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$`) { return err("bad time ${s}") }
+  let h = int(slice(s, 0, 2))?
+  let m = int(slice(s, 3, 5))?
+  let sec = int(slice(s, 6, 8))?
+  return ok(h * 3600 + m * 60 + sec)
+}
+
+fn report(text) {
+  let ls = split(text, "\n")
+  if len(ls) > 0 and ls[len(ls) - 1] == "" { ls = slice(ls, 0, len(ls) - 1) }
+  let want = {"ready": 5, "go": 6, "arrive": 4}
+  let lifts = {}
+  let stops = {}
+  let prev = 0
+  let n = 0
+  for line in ls {
+    n = n + 1
+    let f = split(line, " ")
+    if len(f) < 3 { return err("line ${n}: expected at least 3 fields, got ${len(f)}") }
+    let t = match clock(f[0]) { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+    if t < prev { return err("line ${n}: ${f[0]} is earlier than the line before it") }
+    prev = t
+    let id = f[1]
+    let ev = f[2]
+    if id == "" { return err("line ${n}: missing lift id") }
+    if not has(want, ev) { return err("line ${n}: unknown event ${ev}") }
+    if len(f) != want[ev] { return err("line ${n}: expected ${want[ev]} fields for ${ev}, got ${len(f)}") }
+    let floorNo = match whole(f[3], "floor") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+    if ev == "ready" {
+      if has(lifts, id) { return err("line ${n}: lift ${id} is already ready") }
+      let limit = match whole(f[4], "limit") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+      lifts[id] = Lift { id: id, limit: limit, at: floorNo, moving: false, to: 0, left: 0, trips: 0, floors: 0, secs: 0, load: 0, slowest: -1 }
+      continue
+    }
+    if not has(lifts, id) { return err("line ${n}: ${ev} for lift ${id}, which was never ready") }
+    let l = lifts[id]
+    if ev == "go" {
+      let to = match whole(f[4], "floor") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+      let load = match whole(f[5], "load") { ok(v) => v err(e) => { return err("line ${n}: ${e}") } }
+      if l.moving { return err("line ${n}: lift ${id} leaves again before it has arrived at floor ${l.to}") }
+      if floorNo != l.at { return err("line ${n}: lift ${id} leaves floor ${floorNo} but stands at floor ${l.at}") }
+      if floorNo == to { return err("line ${n}: lift ${id} leaves floor ${to} for the same floor") }
+      if load > l.limit { return err("line ${n}: ${load} kg in lift ${id}, which takes at most ${l.limit}") }
+      l.moving = true
+      l.to = to
+      l.left = t
+      l.load = max(l.load, load)
+      lifts[id] = l
+      continue
+    }
+    if not l.moving { return err("line ${n}: lift ${id} arrives but had not left") }
+    if floorNo != l.to { return err("line ${n}: lift ${id} arrives at floor ${floorNo} but had left for floor ${l.to}") }
+    l.trips = l.trips + 1
+    l.floors = l.floors + abs(floorNo - l.at)
+    l.secs = l.secs + t - l.left
+    l.slowest = max(l.slowest, t - l.left)
+    l.at = floorNo
+    l.moving = false
+    lifts[id] = l
+    let key = str(floorNo)
+    let had = if has(stops, key) { stops[key].n } else { 0 }
+    stops[key] = Stop { floor: floorNo, n: had + 1 }
+  }
+  for l in values(lifts) {
+    if l.moving { return err("lift ${l.id} never arrives at floor ${l.to}") }
+  }
+  if len(keys(stops)) == 0 { return err("no trips, there is no busiest floor") }
+  let byId = sortBy(values(lifts), l => l.id)
+  let out = map(byId, l => "${l.id} ${l.trips} ${l.floors} ${l.secs} ${l.limit - l.load}")
+  let top = sortBy(sortBy(values(stops), s => s.floor), s => -s.n)[0]
+  push(out, "busiest ${top.floor} ${top.n}")
+  let slow = sortBy(byId, l => -l.slowest)[0]
+  push(out, "longest ${slow.id} ${slow.slowest}")
+  return ok(out)
+}
+
+let input = match readAll() { ok(t) => t err(e) => "" }
+match report(input) {
+  ok(out) => { for l in out { print(l) } }
+  err(e) => print("error: ${e}")
+}

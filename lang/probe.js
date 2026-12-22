@@ -341,6 +341,12 @@ const clip = (s, n = 70) => {
   return one.length > n ? one.slice(0, n - 1) + '…' : one;
 };
 const vowStr = (s) => JSON.stringify(s);
+// The last line of a failing report. Agents that saw the flags and left them (bad8 d12, d13, d15)
+// stopped because the task's own checker had passed, under a summary reading "1 test, 1 passed".
+const verdict = (n) => [
+  '  Another checker that passes does not settle this: checks written from a ticket rarely include bad input.',
+  `✗ vow test FAILED: the tests pass, the probe does not. ${n === 1 ? 'The input above is' : `The ${n} inputs above are`} still open, so the program is not finished.`,
+];
 
 export function formatProbe(res) {
   if (res.skipped) return { text: `probe: skipped (${res.skipped})`, code: 0 };
@@ -350,7 +356,7 @@ export function formatProbe(res) {
     `    expected: ${clip(x.base)}`, `    printed:  ${clip(x.output) || '(nothing)'}`,
     '  Many exports and editors leave the last line without a line break, or add one. Both are the same data:',
     '  split the text into lines and ignore one empty last line, so both give the same answer.']);
-  if (ref.length && !res.silent.length) return { text: ref.join('\n'), code: 1 };
+  if (ref.length && !res.silent.length) return { text: [...ref, ...verdict(res.refused.length)].join('\n'), code: 1 };
   if (!res.silent.length) return { text: `probe: ${res.tried} corrupted ${res.tried === 1 ? 'copy' : 'copies'} of the test input, no silent answers ✓`, code: 0 };
   const n = res.silent.length;
   const lines = [`✗ probe: ${n} of ${res.tried} corrupted copies of the test input still printed a normal answer (exit 0, no error):`];
@@ -366,7 +372,8 @@ export function formatProbe(res) {
     '  exit 1), or eprint the reason and exit(1). For an empty list, there is no max, min, best or average.',
     '  If a normal answer really is right for one of these, add a test that expects it, e.g.',
     `    test "accepts this" { expectEq(run([${ex.args.map(vowStr).join(', ')}], ${vowStr(ex.stdin)}), "...") }`,
-    '  and the probe stops asking about that input. Turn the probe off with: vow test --no-probe FILE',
+    '  and the probe stops asking about that input.',
+    ...verdict(n + (res.refused ?? []).length),
   );
   return { text: [...ref, ...lines].join('\n'), code: 1 };
 }

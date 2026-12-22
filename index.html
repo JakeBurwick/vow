@@ -740,6 +740,19 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
       </div>
 
       <div class="bench-item">
+        <h3 class="result-h">Bad input probe: three new tasks</h3>
+        <div class="result-wrap"><table class="result">
+          <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">programs that flagged all of it</th><th scope="col">valid input</th></tr></thead>
+          <tbody>
+            <tr><td>Vow</td><td class="best">100%</td><td class="best">24 of 24</td><td class="best">144 of 144</td></tr>
+            <tr><td>Python</td><td>79%</td><td>11 of 24</td><td>142 of 144</td></tr>
+            <tr><td>TypeScript</td><td>76%</td><td>9 of 24</td><td>141 of 144</td></tr>
+          </tbody>
+        </table></div>
+        <p class="result-note">A separate agent wrote three new tasks: grain silo records in CSV format, river basins in JSON format, and a text log of lifts in a building. It was told not to read the probe's code or earlier results. It did read the Vow guide, which describes what the probe tries. The probe is the bad input probe: after a program's tests pass, it corrupts the test input and reports any copy that still gets a normal answer. On December 22, 2026, Claude Sonnet 5.5 wrote 24 programs per row, with the same tasks and scoring. Vow flagged 240 of 240 bad data cases, Python flagged 189 of 240, and TypeScript flagged 182 of 240. The programs that flagged every bad data case were 24 of 24 for Vow, 11 of 24 for Python, and 9 of 24 for TypeScript. These tasks were easier than the previous set for all three languages, so the 100 percent should not be read as an improvement on the earlier 84 percent. Vow was not run with the probe off on this set, so the result does not show how much of the gap comes from the probe. The five valid input tests missed by Python and TypeScript programs were all files with no line break after the last line, which those programs refused.</p>
+      </div>
+
+      <div class="bench-item">
         <h3 class="result-h">Speed: recursive fib(32)</h3>
         <p class="result-note">Measured Oct 7, 2026.</p>
         <div class="result-wrap"><table class="result">

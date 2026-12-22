@@ -1,0 +1,82 @@
+// River basins: rivers and kilometres per basin, longest way to the sea. Fails loudly on any record it cannot read.
+struct River { name, km, toSea, into, at }
+struct Way { name, km }
+
+fn whole(j, what) {
+  let v = match jsonNum(j) { ok(x) => x err(e) => { return err("missing or bad ${what} ${j}") } }
+  if not isInt(v) or v < 0 { return err("bad ${what} ${j}") }
+  return ok(v)
+}
+
+fn word(j, what) {
+  let s = match jsonStr(j) { ok(x) => x err(e) => { return err("missing or bad ${what} ${j}") } }
+  if s == "" { return err("missing ${what}") }
+  return ok(s)
+}
+
+fn report(text) {
+  let data = match parseJson(text) { ok(j) => j err(e) => { return err(e) } }
+  if jsonType(field(data, "rivers")) != "array" { return err("missing rivers list") }
+  let rivers = {}
+  let order = []
+  let i = 0
+  for r in jsonList(field(data, "rivers")) {
+    i = i + 1
+    let name = match word(field(r, "name"), "name") { ok(x) => x err(e) => { return err("river ${i}: ${e}") } }
+    if has(rivers, name) { return err("river ${i}: ${name} is listed twice") }
+    let km = match whole(field(r, "km"), "length") { ok(x) => x err(e) => { return err("river ${i}: ${e}") } }
+    if km < 1 { return err("river ${i}: bad length ${km}") }
+    if not has(r, "into") or not has(r, "at") { return err("river ${i}: missing into or at") }
+    push(order, name)
+    if isNull(field(r, "into")) {
+      if not isNull(field(r, "at")) { return err("river ${i}: ${name} joins at ${field(r, "at")} but flows into no river, bad into or at") }
+      rivers[name] = River { name: name, km: km, toSea: true, into: "", at: 0 }
+      continue
+    }
+    let into = match word(field(r, "into"), "into") { ok(x) => x err(e) => { return err("river ${i}: ${e}") } }
+    let at = match whole(field(r, "at"), "at") { ok(x) => x err(e) => { return err("river ${i}: ${e}") } }
+    rivers[name] = River { name: name, km: km, toSea: false, into: into, at: at }
+  }
+  if len(order) == 0 { return err("no rivers, there is no longest way") }
+  for r in values(rivers) {
+    if r.toSea { continue }
+    if not has(rivers, r.into) { return err("${r.name} flows into ${r.into}, which is not one of the rivers") }
+    if r.at > rivers[r.into].km { return err("${r.name} joins ${r.into} at ${r.at} km, but that river is ${rivers[r.into].km} km long") }
+  }
+  let number = {}
+  let total = {}
+  let ways = []
+  for name in order {
+    let cur = rivers[name]
+    let way = cur.km
+    let steps = 0
+    while not cur.toSea {
+      steps = steps + 1
+      if steps > len(order) { return err("${name} never reaches the sea, it flows in a loop") }
+      let next = rivers[cur.into]
+      way = way + next.km - cur.at
+      cur = next
+    }
+    if not has(number, cur.name) {
+      number[cur.name] = 0
+      total[cur.name] = 0
+    }
+    number[cur.name] = number[cur.name] + 1
+    total[cur.name] = total[cur.name] + rivers[name].km
+    push(ways, Way { name: name, km: way })
+  }
+  let out = map(filter(order, n => rivers[n].toSea), n => "${n} ${number[n]} ${total[n]}")
+  let top = sortBy(sortBy(ways, w => w.name), w => -w.km)[0]
+  push(out, "longest ${top.name} ${top.km}")
+  return ok(out)
+}
+
+let a = args()
+if len(a) < 1 {
+  print("error: missing argument")
+} else {
+  match report(a[0]) {
+    ok(out) => { for l in out { print(l) } }
+    err(e) => print("error: ${e}")
+  }
+}

@@ -48,7 +48,7 @@ try {
       writeFileSync(f, code);
       try {
         const p = formatProbe(await probe(f, runRecorder.inputs, effects));
-        if (p.text) text += '\n' + p.text.replaceAll('vow test --no-probe FILE', 'vow_test with a filter, or vow test --no-probe FILE on the CLI');
+        if (p.text) text += '\n' + p.text;
         if (p.code) exit = p.code;
       } finally { try { unlinkSync(f); } catch {} }
     }

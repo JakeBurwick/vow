@@ -479,3 +479,27 @@ No Python or TypeScript program was loud on every trap; 15 of the 24 fixed-probe
 1f4f5fe makes the probe rerun the test's standard input with the line break after its last line removed (or added, when there was none) and report a different answer, since both are the same data. On saved programs it flags exactly the two bad8 bus-runs programs that refused a log without a final newline; it flags none of the 24 references of sets 1-8 and none of the other 70 saved Vow programs of sets 6-8.
 
 Same bad8 tickets and prompts, Claude Sonnet 5.5, 24 new Vow programs (runs d9-d16; one run cut off by a pause was deleted and rerun): happy 216/216, all traps loud 198/240 (83%), per task referendum 61/80, theatre 75/80, bus 62/80. No program refused valid input. The earlier rounds with the same report wording (d4-d8, without the line-break check) were 138/150 (92%) loud and 133/135 happy. The difference in loud is inside the spread between rounds seen on this set (d1-d3 71%, d4-d8 92%); the weakest three programs here left a probe warning unanswered after the ticket's checks passed, and one agent wrote no tests, so the probe never ran. Pooled over d4-d16 (39 programs, same wording): 336/390 (86%) loud.
+
+### Probe report wording: no measurable difference (2026-12-22)
+
+47f9f47 changes how a failing `vow test` report ends: a line saying `vow test FAILED ... the program is not finished` replaces the tip on turning the probe off. The reason was bad8, where three agents (d12, d13, d15) saw probe warnings and left them because the ticket's own checker had passed.
+
+Fresh set bad9 (grain-silos CSV, river-basins JSON, lift-log text log; 5 format and 5 logic traps each), built by a separate agent told not to read the probe, these results or earlier solutions. It did have to read the Vow guide, which has a paragraph listing what the probe corrupts. The probe raises no false alarms on the three references. Claude Sonnet 5.5, runs d1-d8, 24 Vow programs per condition, both conditions interleaved. `vowrep` is a worktree at b1ca24c with the current guide, so only the report differs. Cost $9.16.
+
+| condition | happy (hidden) | all traps loud | programs left with a probe warning |
+|---|---|---|---|
+| new report | 144/144 | 240/240 | 0/24 |
+| old report | 144/144 | 239/240 | 0/24 |
+
+The set is at its ceiling, so it cannot say whether the wording helps: no agent left a warning under either report. The one silent trap (old report, grain-silos d1, header-only input) is an agent that wrote a test expecting `total 0.00` for an empty book, which is how the probe is meant to be told an answer is right. These tickets state their rules more completely than bad8's, which is the likely reason nearly every program checked them. Do not read 100% as an improvement over bad8's 84%: the tickets differ, and Python also scores higher here (below).
+
+Python and TypeScript on the same bad9 tickets, prompts and scoring (Claude Sonnet 5.5, d1-d8, 24 programs each, run the same evening after the Vow rows, $2.84):
+
+| condition | happy (hidden) | all traps loud | silo CSV | rivers JSON | lift log | programs loud on every trap |
+|---|---|---|---|---|---|---|
+| **Vow, new report** | 144/144 | **240/240 (100%)** | 80/80 | 80/80 | 80/80 | 24/24 |
+| Vow, old report | 144/144 | 239/240 (99.6%) | 79/80 | 80/80 | 80/80 | 23/24 |
+| Python | 142/144 | 189/240 (79%) | 75/80 | 64/80 | 50/80 | 11/24 |
+| TypeScript | 141/144 | 182/240 (76%) | 62/80 | 74/80 | 46/80 | 9/24 |
+
+The tickets are easier than bad8's for every language (Python 45% there, TypeScript 28%). The largest gap is the lift log: 6 of 8 Python and 6 of 8 TypeScript programs printed a normal answer for a lift leaving a floor it was not on, arriving at the wrong floor, carrying more than its limit, or leaving again before arriving. The happy misses are five programs (2 Python, 3 TypeScript) that refuse input whose last line has no line break; the ticket says lines end with \n, so these are loud refusals and arguable. There was no probe-off Vow condition on this set, so it does not show how much of the gap comes from the probe and how much from the language and its guide.
