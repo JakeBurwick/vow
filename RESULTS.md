@@ -473,3 +473,9 @@ Python and TypeScript on the same bad8 tickets, prompts and scoring (Claude Sonn
 | TypeScript | 216/216 | 67/240 (28%) | 24/80 | 34/80 | 8/80 |
 
 No Python or TypeScript program was loud on every trap; 15 of the 24 fixed-probe Vow programs were. Python and TypeScript kept every happy check; the fixed-probe Vow row lost two (the bus-runs programs that refused a log without a final newline).
+
+### Probe: the last line break (2026-12-21)
+
+1f4f5fe makes the probe rerun the test's standard input with the line break after its last line removed (or added, when there was none) and report a different answer, since both are the same data. On saved programs it flags exactly the two bad8 bus-runs programs that refused a log without a final newline; it flags none of the 24 references of sets 1-8 and none of the other 70 saved Vow programs of sets 6-8.
+
+Same bad8 tickets and prompts, Claude Sonnet 5.5, 24 new Vow programs (runs d9-d16; one run cut off by a pause was deleted and rerun): happy 216/216, all traps loud 198/240 (83%), per task referendum 61/80, theatre 75/80, bus 62/80. No program refused valid input. The earlier rounds with the same report wording (d4-d8, without the line-break check) were 138/150 (92%) loud and 133/135 happy. The difference in loud is inside the spread between rounds seen on this set (d1-d3 71%, d4-d8 92%); the weakest three programs here left a probe warning unanswered after the ticket's checks passed, and one agent wrote no tests, so the probe never ran. Pooled over d4-d16 (39 programs, same wording): 336/390 (86%) loud.

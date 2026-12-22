@@ -736,6 +736,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
           </tbody>
         </table></div>
         <p class="result-note">Vow with the fixed probe flagged 202 of 240 bad data cases, or 84 percent, using Claude Sonnet 5.5 across 24 programs on the same tasks and prompts. Vow with the probe before the fix flagged 177 of 240, or 74 percent. Python flagged 107 of 240, or 45 percent. TypeScript flagged 67 of 240, or 28 percent. In the last five rounds, which also had the reworded warning, the fixed probe flagged 92 percent and the old probe flagged 81 percent. The old probe skipped 10 of its 24 programs. 15 of the 24 Vow programs with the fixed probe flagged every bad data case. No Python or TypeScript program did. On valid input, Python, TypeScript, and the old probe programs each passed 216 of 216 tests. The fixed probe programs passed 214 of 216 tests because two bus programs stopped with an error on a valid log whose last line had no line break at the end.</p>
+        <p class="result-note">On December 21, 2026, the probe started rerunning the test input with the line break after its last line removed or added, and warning when the answer changes, since both are the same data. Claude Sonnet 5.5 then wrote 24 more Vow programs for the same three tasks. Together they passed 216 of 216 valid input tests, and they flagged 198 of 240 bad data cases, which is 83 percent. Across all 39 Vow programs written with the current warning text, the probe flagged 86 percent.</p>
       </div>
 
       <div class="bench-item">

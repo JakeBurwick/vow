@@ -1110,6 +1110,8 @@ for (const [dir, needles] of moduleDiagTests) {
   // an event log: counts closes without asking whether the ticket is open
   const logBody = 'let seen = {}\nlet closed = 0\nlet last = ""\nfor line in lines(readAll()?) {\n  let f = split(line, " ")\n  if len(f) != 3 { exit(1) }\n  if f[2] == "closed" {\n    closed = closed + 1\n    last = f[1]\n  }\n}\nprint("finished ${closed}")\nif closed > 0 { print("latest ${last}") }\ntest "log" { expectEq(run([], "2026-03-02 T-1 opened\\n2026-03-03 T-2 opened\\n2026-03-04 T-1 closed\\n"), "finished 1\\nlatest T-1\\n") }\n'.replace('let seen = {}\n', '');
   const logF = prog('probe-log', logBody);
+  // refuses a last line with no line break: valid input, so the probe must say so
+  const strictNl = prog('probe-nl', 'let all = readAll()?\nif not endsWith(all, "\\n") {\n  print("error: last line cut off")\n  exit(1)\n}\nprint("lines ${len(lines(all))}")\ntest "two" { expectEq(run([], "a 1\\nb 2\\n"), "lines 2\\n") }\n');
   const modMain = join(here, 'compile-test', 'modules', 'tests', 'main.vow');
   const modGeo = join(here, 'compile-test', 'modules', 'tests', 'geo.vow');
   checks.push(
@@ -1134,6 +1136,7 @@ for (const [dir, needles] of moduleDiagTests) {
     ['probe: a test input built by a helper is probed', cli(['test', viaFn]), r => r.status === 1 && r.stdout.includes('dates in fields 2 and 3 swapped')],
     ['probe: an event log with an event repeated is flagged', cli(['test', logF]), r => r.status === 1 && r.stdout.includes('line 3 (the last T-1 line) appears twice')],
     ['probe: one line alone is flagged when a result line vanishes', cli(['test', logF]), r => r.status === 1 && r.stdout.includes('only line 1, no other data')],
+    ['probe: refusing valid input without a final line break is reported', cli(['test', strictNl]), r => r.status === 1 && r.stdout.includes('valid input written another way got a different answer')],
     ['exit(1) stops the program with that exit code, output kept (compiled)', cli([exitF, '12a']), r => r.status === 1 && r.stdout === 'error: bad qty 12a\n'],
     ['exit(1) on --interp', cli(['--interp', exitF, '12a']), r => r.status === 1 && r.stdout === 'error: bad qty 12a\n'],
     ['exit(0) ends early with status 0', cli([exitF, '500']), r => r.status === 0 && r.stdout === 'qty 500\n'],

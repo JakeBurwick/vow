@@ -320,7 +320,18 @@ export async function probe(file, inputs, effects) {
     if (j.lost && !lostAnswer(j.base, r, j.from)) return;
     silent.push({ what: j.what, input: j.input, output: r.stdout });
   });
-  return { tried: chosen.length, silent };
+  // the other way round: valid input written differently must get the same answer. Only one
+  // variant is safe to call valid in every format: the last line with or without its line break.
+  const refused = [];
+  for (const b of bases) {
+    const t = b.inp.stdin;
+    if (!t.trim()) continue;
+    const alt = { args: b.inp.args, stdin: t.endsWith('\n') ? t.replace(/\r?\n$/, '') : t + '\n' };
+    if (covered.has(key(alt))) continue;
+    const r = await runOnce(file, alt);
+    if (failed(r) || r.stdout !== b.run.stdout) refused.push({ what: t.endsWith('\n') ? 'standard input without the line break after its last line' : 'standard input with a line break after its last line', input: alt, output: r.stdout + r.stderr, base: b.run.stdout });
+  }
+  return { tried: chosen.length, silent, refused };
 }
 
 // ---------- the report ----------
@@ -335,6 +346,11 @@ export function formatProbe(res) {
   if (res.skipped) return { text: `probe: skipped (${res.skipped})`, code: 0 };
   if (res.noRun) return { text: 'probe: no test runs the whole program, so bad input was not tried. Add a test per ticket example: expectEq(run(["arg"], "stdin text"), "expected output\\n")', code: 0 };
   if (!res.tried) return { text: '', code: 0 }; // the test inputs are empty: nothing to corrupt
+  const ref = (res.refused ?? []).flatMap(x => [`✗ probe: valid input written another way got a different answer: ${x.what}`,
+    `    expected: ${clip(x.base)}`, `    printed:  ${clip(x.output) || '(nothing)'}`,
+    '  Many exports and editors leave the last line without a line break, or add one. Both are the same data:',
+    '  split the text into lines and ignore one empty last line, so both give the same answer.']);
+  if (ref.length && !res.silent.length) return { text: ref.join('\n'), code: 1 };
   if (!res.silent.length) return { text: `probe: ${res.tried} corrupted ${res.tried === 1 ? 'copy' : 'copies'} of the test input, no silent answers ✓`, code: 0 };
   const n = res.silent.length;
   const lines = [`✗ probe: ${n} of ${res.tried} corrupted copies of the test input still printed a normal answer (exit 0, no error):`];
@@ -352,5 +368,5 @@ export function formatProbe(res) {
     `    test "accepts this" { expectEq(run([${ex.args.map(vowStr).join(', ')}], ${vowStr(ex.stdin)}), "...") }`,
     '  and the probe stops asking about that input. Turn the probe off with: vow test --no-probe FILE',
   );
-  return { text: lines.join('\n'), code: 1 };
+  return { text: [...ref, ...lines].join('\n'), code: 1 };
 }
