@@ -7,6 +7,7 @@
 //   vownd  a worktree at c226470: probe v2 before the date swap (97923fc)
 //   vowlit a worktree at 9eae227: the probe only saw inputs written literally inside run(...)
 //   vowrep a worktree at b1ca24c: same probe, report ending on the --no-probe tip instead of the FAILED verdict
+//   vownop a worktree at d7f4747 with the probe off and removed from the guide (current language otherwise)
 //   ts, py this repo                     -> bench/scratch/<set>/
 //   node bench/turf/probe/run-agents.mjs --set bad5 --conds vow,vowctl,ts,py --runs 1-4 [--jobs 5]
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -15,7 +16,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const REPO = { vowctl: join(here, '..', 'vow-lang-control'), vowv1: join(here, '..', 'vow-lang-v1'), vowtxt: join(here, '..', 'vow-lang-textonly'), vownd: join(here, '..', 'vow-lang-nodates'), vowlit: join(here, '..', 'vow-lang-litprobe'), vowrep: join(here, '..', 'vow-lang-oldreport') }; // other worktrees
+const REPO = { vowctl: join(here, '..', 'vow-lang-control'), vowv1: join(here, '..', 'vow-lang-v1'), vowtxt: join(here, '..', 'vow-lang-textonly'), vownd: join(here, '..', 'vow-lang-nodates'), vowlit: join(here, '..', 'vow-lang-litprobe'), vowrep: join(here, '..', 'vow-lang-oldreport'), vownop: join(here, '..', 'vow-lang-noprobe') }; // other worktrees
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
 const conds = arg('--conds', 'vow,vowctl,ts,py').split(',');
 const [r0, r1] = arg('--runs', '1-4').split('-').map(Number);

@@ -484,22 +484,25 @@ Same bad8 tickets and prompts, Claude Sonnet 5.5, 24 new Vow programs (runs d9-d
 
 47f9f47 changes how a failing `vow test` report ends: a line saying `vow test FAILED ... the program is not finished` replaces the tip on turning the probe off. The reason was bad8, where three agents (d12, d13, d15) saw probe warnings and left them because the ticket's own checker had passed.
 
-Fresh set bad9 (grain-silos CSV, river-basins JSON, lift-log text log; 5 format and 5 logic traps each), built by a separate agent told not to read the probe, these results or earlier solutions. It did have to read the Vow guide, which has a paragraph listing what the probe corrupts. The probe raises no false alarms on the three references. Claude Sonnet 5.5, runs d1-d8, 24 Vow programs per condition, both conditions interleaved. `vowrep` is a worktree at b1ca24c with the current guide, so only the report differs. Cost $9.16.
+Fresh set bad9 (grain-silos CSV, river-basins JSON, lift-log text log; 5 format and 5 logic traps each), built by a separate agent told not to read the probe, these results or earlier solutions. It did have to read the Vow guide, which has a paragraph listing what the probe corrupts. The probe raises no false alarms on the three references. Claude Sonnet 5.6 (first written here as 5.5; the run logs say 5.6), runs d1-d8, 24 Vow programs per condition, both conditions interleaved. `vowrep` is a worktree at b1ca24c with the current guide, so only the report differs. Cost $9.16.
 
 | condition | happy (hidden) | all traps loud | programs left with a probe warning |
 |---|---|---|---|
 | new report | 144/144 | 240/240 | 0/24 |
 | old report | 144/144 | 239/240 | 0/24 |
 
-The set is at its ceiling, so it cannot say whether the wording helps: no agent left a warning under either report. The one silent trap (old report, grain-silos d1, header-only input) is an agent that wrote a test expecting `total 0.00` for an empty book, which is how the probe is meant to be told an answer is right. These tickets state their rules more completely than bad8's, which is the likely reason nearly every program checked them. Do not read 100% as an improvement over bad8's 84%: the tickets differ, and Python also scores higher here (below).
+The set is at its ceiling, so it cannot say whether the wording helps: no agent left a warning under either report. The one silent trap (old report, grain-silos d1, header-only input) is an agent that wrote a test expecting `total 0.00` for an empty book, which is how the probe is meant to be told an answer is right. Do not read 100% as an improvement over bad8's 84%: both the tickets and the model differ (bad8 ran on Sonnet 5.5), and Python also scores higher here (below).
 
-Python and TypeScript on the same bad9 tickets, prompts and scoring (Claude Sonnet 5.5, d1-d8, 24 programs each, run the same evening after the Vow rows, $2.84):
+Python and TypeScript on the same bad9 tickets, prompts and scoring (Claude Sonnet 5.6, d1-d8, 24 programs each, run the same evening after the Vow rows, $2.84; the probe-off row was run the next day, $4.17):
 
 | condition | happy (hidden) | all traps loud | silo CSV | rivers JSON | lift log | programs loud on every trap |
 |---|---|---|---|---|---|---|
 | **Vow, new report** | 144/144 | **240/240 (100%)** | 80/80 | 80/80 | 80/80 | 24/24 |
 | Vow, old report | 144/144 | 239/240 (99.6%) | 79/80 | 80/80 | 80/80 | 23/24 |
+| Vow, probe off (2026-12-23) | 144/144 | 167/240 (70%) | 61/80 | 56/80 | 50/80 | 5/24 |
 | Python | 142/144 | 189/240 (79%) | 75/80 | 64/80 | 50/80 | 11/24 |
 | TypeScript | 141/144 | 182/240 (76%) | 62/80 | 74/80 | 46/80 | 9/24 |
 
-The tickets are easier than bad8's for every language (Python 45% there, TypeScript 28%). The largest gap is the lift log: 6 of 8 Python and 6 of 8 TypeScript programs printed a normal answer for a lift leaving a floor it was not on, arriving at the wrong floor, carrying more than its limit, or leaving again before arriving. The happy misses are five programs (2 Python, 3 TypeScript) that refuse input whose last line has no line break; the ticket says lines end with \n, so these are loud refusals and arguable. There was no probe-off Vow condition on this set, so it does not show how much of the gap comes from the probe and how much from the language and its guide.
+Python and TypeScript both score higher than on bad8 (45% and 28% there), but that set ran on Sonnet 5.5, so easier tickets and a newer model cannot be told apart. The largest gap is the lift log: 6 of 8 Python and 6 of 8 TypeScript programs printed a normal answer for a lift leaving a floor it was not on, arriving at the wrong floor, carrying more than its limit, or leaving again before arriving. The happy misses are five programs (2 Python, 3 TypeScript) that refuse input whose last line has no line break; the ticket says lines end with \n, so these are loud refusals and arguable.
+
+**Probe off (2026-12-23).** `vownop` is a new worktree (`vow-lang-noprobe`, at d7f4747) with the current language, the probe off, and its text removed from the guide, EXAMPLES.md and the usage message. Same model, tickets, prompts and scoring. Bad data caught falls from 240/240 to 167/240, and programs loud on every trap from 24/24 to 5/24 (shuffling whole programs within each task: p < 0.0001). Valid input stays at 144/144. So on this set all of Vow's lead comes from the probe together with its guide text; this run does not separate the two (bad6 did: text alone gave nothing). Without the probe, Vow is 9 points below Python (p = 0.17) and 6 below TypeScript (p = 0.40), neither a clear difference. Run afterwards on the 24 finished probe-off programs, the probe flags 22, including all 19 that let a trap through. Limits: one day apart from the other rows, and 24 programs from 3 tickets.
