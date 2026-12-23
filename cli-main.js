@@ -14,7 +14,7 @@ import { readSync, writeSync, readFileSync } from 'node:fs';
 import process from 'node:process';
 import { createServer } from 'node:http';
 import { check } from './lang/checker.js';
-import { createRun, runRecorder } from './lang/interp.js';
+import { createRun, runRecorder, memoryFiles } from './lang/interp.js';
 import { createCompiledRun } from './lang/runtime.js';
 import { VowError, formatDiag, nodeLoc } from './lang/diagnostics.js';
 import { loadProgram, nodeHost } from './lang/modules.js';
@@ -55,6 +55,9 @@ let noProbe = false;
 const policy = { on: false, caps: new Map(), read: undefined }; // cap -> null (any) | string[] (scoped); read: same shape, fs-read grants
 let checkOnly = false;
 let forceInterp = false;
+// --memory-files (the probe's own flag, not in the usage text): the files come as one JSON object on
+// fd 3, writes are reported on fd 4 as JSON lines, and the disk is never touched
+let memFiles = false;
 // --seed N (or VOW_SEED=N) makes random() / randomInt() reproducible
 let seed = process.env.VOW_SEED;
 // --max-steps N: statements executed before the run is stopped (0 = unlimited)
@@ -71,6 +74,7 @@ while (argv[0]?.startsWith('--')) {
     maxSteps = Number(n) === 0 ? Infinity : Number(n);
   }
   else if (flag === '--sandbox') policy.on = true;
+  else if (flag === '--memory-files') { memFiles = true; policy.on = true; policy.caps.set('fs', null); }
   else if (flag === '--allow') {
     policy.on = true;
     for (const part of (argv.shift() ?? '').split(',').filter(Boolean)) {
@@ -292,6 +296,21 @@ const ioBuiltins = {
 import { resolve as resolvePath, sep } from 'node:path';
 const denied = (cap, what) => err(`sandbox: ${cap} access to ${what} is not allowed (--allow ${cap}=...)`);
 const permits = (cap, test) => !policy.on || policy.caps.get(cap) === null || (policy.caps.get(cap) ?? []).some(test);
+if (memFiles) {
+  const chunk = Buffer.alloc(65536), parts = [];
+  for (;;) {
+    let n;
+    try { n = readSync(3, chunk, 0, chunk.length, null); }
+    catch (e) {
+      if (e.code === 'EAGAIN') { sleep(2); continue; }
+      if (e.code === 'EOF') break;
+      console.error('✗ --memory-files is for the bad-input probe: it needs the files on fd 3'); process.exit(2);
+    }
+    if (n === 0) break;
+    parts.push(Buffer.from(chunk.subarray(0, n)));
+  }
+  Object.assign(ioBuiltins, memoryFiles(Object.entries(JSON.parse(Buffer.concat(parts).toString('utf8'))), (p, text) => writeOut(4, JSON.stringify([p, text]) + '\n')));
+}
 const raw = { ...ioBuiltins };
 const under = (p) => (d) => (resolvePath(p) + sep).startsWith(resolvePath(d) + sep);
 const mayRead = (p) => permits('fs', under(p)) || policy.read === null || (policy.read ?? []).some(under(p));
@@ -344,7 +363,7 @@ try {
     console.log(`✓ ${file}${nmod ? ` and ${nmod} imported module${nmod === 1 ? '' : 's'}` : ''} type-check${nmod ? '' : 's'}${proved > 0 ? ` (${proved} contract obligation${proved === 1 ? '' : 's'} proven safe statically)` : ''}`);
     // Nudge toward tests: agents read tool output far more reliably than the guide.
     if (!ast.stmts.some(st => st.t === 'Test')) {
-      console.log(`  No tests yet: add a \`test "name" { expectEq(run(["arg"], ""), "expected output\\n") }\` block for each example and each error line in your spec, then run: vow test ${file}`);
+      console.log(`  No tests yet: add a \`test "name" { expectEq(run(${effects.has('fs') ? '["data.csv"], "", {"data.csv": "file text\\n"}' : '["arg"], ""'}), "expected output\\n") }\` block for each example and each error line in your spec, then run: vow test ${file}`);
     }
     process.exit(0);
   }

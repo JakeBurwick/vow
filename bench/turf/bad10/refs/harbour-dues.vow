@@ -1,0 +1,142 @@
+// Harbour dues: use of each berth, dues and cargo per ship and owner, longest stay, most ships moored at once.
+// Stops with an error on anything it cannot trust.
+struct Berth { id, metres, hourly, ship }
+struct Ship { name, owner, metres, hold, aboard, berth, since, tonnes, order }
+struct Stay { ship, owner, berth, order, mins, tonnes, dues }
+
+fn text(j, key) {
+  let s = jsonStr(field(j, key))?
+  if s == "" { return err("missing ${key}") }
+  return ok(s)
+}
+
+fn whole(j, key, low) {
+  let n = jsonNum(field(j, key))?
+  if not isInt(n) or n < low { return err("bad ${key} ${n}") }
+  return ok(n)
+}
+
+fn array(j, key) {
+  let v = field(j, key)
+  if jsonType(v) != "array" { return err("missing list ${key}") }
+  return ok(jsonList(v))
+}
+
+fn readBerths(doc) {
+  let berths = {}
+  for b in array(doc, "berths")? {
+    let id = text(b, "berth")?
+    if has(berths, id) { return err("bad harbour file: berth ${id} is listed twice") }
+    berths[id] = Berth { id: id, metres: whole(b, "metres", 1)?, hourly: whole(b, "hourly", 1)?, ship: "" }
+  }
+  return ok(berths)
+}
+
+fn readShips(doc) {
+  let ships = {}
+  for s in array(doc, "ships")? {
+    let name = text(s, "ship")?
+    if has(ships, name) { return err("bad harbour file: ship ${name} is listed twice") }
+    let hold = whole(s, "hold", 1)?
+    let aboard = whole(s, "aboard", 0)?
+    if aboard > hold { return err("bad harbour file: ${name} has ${aboard} tonnes aboard, its hold takes ${hold}") }
+    ships[name] = Ship { name: name, owner: text(s, "owner")?, metres: whole(s, "metres", 1)?, hold: hold, aboard: aboard, berth: "", since: 0, tonnes: 0, order: 0 }
+  }
+  return ok(ships)
+}
+
+fn minute(day, clock) {
+  if not matches("${day} ${clock}", `^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$`) { return err("bad time ${day} ${clock}") }
+  return ok(parseDate("${day}T${clock}")? / 60000)
+}
+
+fn report(paths) uses fs {
+  if len(paths) != 2 { return err("expected two files: harbour, log") }
+  let doc = parseJson(readFile(paths[0])?)?
+  let berths = readBerths(doc)?
+  let ships = readShips(doc)?
+  let stays = []
+  let start = -1
+  let prev = -1
+  let moored = 0
+  let peak = 0
+  let n = 0
+  for line in lines(readFile(paths[1])?) {
+    n = n + 1
+    let f = split(line, " ")
+    if len(f) != 5 { return err("log line ${n}: expected 5 fields, got ${len(f)}") }
+    let t = minute(f[0], f[1])?
+    if n == 1 { start = t }
+    if n > 1 and t < prev { return err("log line ${n}: bad time, earlier than the line before it") }
+    prev = t
+    if not has(ships, f[2]) { return err("log line ${n}: ship ${f[2]} is missing from the harbour file") }
+    let s = ships[f[2]]
+    let what = f[4]
+    if f[3] == "moors" {
+      if s.berth != "" { return err("log line ${n}: unexpected moors, ${s.name} is still at ${s.berth}") }
+      if not has(berths, what) { return err("log line ${n}: berth ${what} is missing from the harbour file") }
+      let b = berths[what]
+      if b.ship != "" { return err("log line ${n}: ${s.name} cannot moor at ${what}, ${b.ship} is there") }
+      if s.metres > b.metres { return err("log line ${n}: ${s.name} cannot moor at ${what}, it is too long") }
+      b.ship = s.name
+      berths[what] = b
+      s.berth = what
+      s.since = t
+      s.tonnes = 0
+      s.order = n
+      moored = moored + 1
+      peak = max(peak, moored)
+    } else if s.berth == "" {
+      return err("log line ${n}: unexpected ${f[3]}, ${s.name} is not moored")
+    } else if f[3] == "leaves" {
+      if what != s.berth { return err("log line ${n}: ${s.name} cannot leave ${what}, it is at ${s.berth}") }
+      let b = berths[what]
+      let mins = t - s.since
+      if mins < 1 { return err("log line ${n}: bad stay of no minutes") }
+      let part = b.hourly * ceil(mins / 60)
+      if mins > 1440 { part = floor(part * 9 / 10) }
+      push(stays, Stay { ship: s.name, owner: s.owner, berth: what, order: s.order, mins: mins, tonnes: s.tonnes, dues: part + 2 * s.tonnes })
+      b.ship = ""
+      berths[what] = b
+      s.berth = ""
+      moored = moored - 1
+    } else if f[3] == "loads" or f[3] == "unloads" {
+      if not matches(what, `^[0-9]+$`) { return err("log line ${n}: bad tonnes ${what}") }
+      let q = int(what)?
+      if q == 0 { return err("log line ${n}: bad tonnes ${what}") }
+      s.tonnes = s.tonnes + q
+      s.aboard = s.aboard + if f[3] == "loads" { q } else { -q }
+      if s.aboard < 0 or s.aboard > s.hold { return err("log line ${n}: ${s.name} cannot have ${s.aboard} tonnes aboard") }
+    } else {
+      return err("log line ${n}: unexpected event ${f[3]}")
+    }
+    ships[s.name] = s
+  }
+  for s in values(ships) {
+    if s.berth != "" { return err("missing leaves line: ${s.name} is still at ${s.berth}") }
+  }
+  if len(stays) == 0 { return err("missing stays in the log") }
+
+  let out = []
+  let span = prev - start
+  for b in values(berths) {
+    let own = filter(stays, x => x.berth == b.id)
+    let mins = sum(map(own, x => x.mins))
+    push(out, "berth ${b.id} ${len(own)} stays ${mins} minutes ${fixed(floor((2000 * mins + span) / (2 * span)) / 10, 1)}%")
+  }
+  for s in values(ships) {
+    let own = filter(stays, x => x.ship == s.name)
+    push(out, "ship ${s.name} ${len(own)} stays dues ${sum(map(own, x => x.dues))} aboard ${s.aboard}")
+  }
+  for owner in sort(uniq(map(values(ships), s => s.owner))) {
+    let own = filter(stays, x => x.owner == owner)
+    push(out, "owner ${owner} ${len(own)} stays ${sum(map(own, x => x.tonnes))} tonnes dues ${sum(map(own, x => x.dues))}")
+  }
+  let top = sortBy(sortBy(stays, x => x.order), x => -x.mins)[0]
+  push(out, "longest ${top.ship} ${top.berth} ${top.mins}")
+  push(out, "peak ${peak}")
+  push(out, "total ${sum(map(stays, x => x.dues))}")
+  return ok(out)
+}
+
+for line in report(args())? { print(line) }

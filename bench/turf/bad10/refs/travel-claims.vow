@@ -1,0 +1,120 @@
+// Travel claims: spent and allowance per trip and team, euros per kind, trips over their allowance, largest claim.
+// Stops with an error on any line it cannot trust. Money is kept in whole cents, rates in ten-thousandths.
+struct Trip { id, person, team, first, last, days, allowance, claims, spent }
+struct Claim { id, person, cents }
+struct Team { name, trips, spent, allowance }
+struct Kind { name, spent }
+
+fn table(path, header) uses fs {
+  let rows = parseCsv(readFile(path)?)?
+  let want = split(header, ",")
+  if len(rows) == 0 or rows[0] != want { return err("${path}: expected the header ${header}") }
+  let body = slice(rows, 1, len(rows))
+  for row in body {
+    if len(row) != len(want) { return err("${path}: expected ${len(want)} fields in ${join(row, ",")}") }
+    if contains(row, "") { return err("${path}: empty field in ${join(row, ",")}") }
+  }
+  return ok(body)
+}
+
+fn day(s) {
+  if not matches(s, `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`) { return err("bad date ${s}") }
+  return parseDate(s)
+}
+
+fn decimal(s, places) {
+  if not matches(s, `^[0-9]+\.[0-9]+$`) { return err("bad number ${s}") }
+  let parts = split(s, ".")
+  if len(parts[1]) != places { return err("bad number ${s}, expected ${places} decimals") }
+  let v = int(parts[0] + parts[1])?
+  if v == 0 { return err("bad number ${s}, expected more than 0") }
+  return ok(v)
+}
+
+fn readTrips(rows) {
+  let trips = {}
+  for r in rows {
+    let id = r[0]
+    if has(trips, id) { return err("trip ${id} is listed twice") }
+    let a = day(r[3])?
+    let b = day(r[4])?
+    if b < a { return err("trip ${id} ends before it starts") }
+    for t in values(trips) {
+      if t.person == r[1] and a <= t.last and t.first <= b { return err("bad dates: ${r[1]} is on trips ${t.id} and ${id} at the same time") }
+    }
+    let days = daysBetween(a, b) + 1
+    trips[id] = Trip { id: id, person: r[1], team: r[2], first: a, last: b, days: days, allowance: days * decimal(r[5], 2)?, claims: 0, spent: 0 }
+  }
+  return ok(trips)
+}
+
+fn readRates(rows) {
+  let rates = {}
+  for r in rows {
+    let key = "${r[0]} ${r[1]}"
+    if not matches(r[1], `^[0-9]{4}-(0[1-9]|1[0-2])$`) { return err("bad month ${r[1]}") }
+    if has(rates, key) or r[0] == "EUR" { return err("unexpected second rate for ${key}") }
+    rates[key] = decimal(r[2], 4)?
+  }
+  return ok(rates)
+}
+
+fn euros(c) { return fixed(c / 100, 2) }
+
+fn report(paths) uses fs {
+  if len(paths) != 3 { return err("expected three files: trips, rates, claims") }
+  let trips = readTrips(table(paths[0], "trip,person,team,start,end,daily")?)?
+  let rates = readRates(table(paths[1], "currency,month,rate")?)?
+  let claims = {}
+  let kinds = {}
+  let total = 0
+  for r in table(paths[2], "claim,trip,date,kind,currency,amount")? {
+    let id = r[0]
+    if has(claims, id) { return err("claim ${id} is listed twice") }
+    if not has(trips, r[1]) { return err("claim ${id}: trip ${r[1]} is missing from the trips file") }
+    let t = trips[r[1]]
+    let on = day(r[2])?
+    if on < t.first or on > t.last { return err("claim ${id}: bad date, ${r[2]} is not a day of trip ${t.id}") }
+    if not contains(["travel", "hotel", "meals", "other"], r[3]) { return err("claim ${id}: unexpected kind ${r[3]}") }
+    let cents = decimal(r[5], 2)?
+    if r[4] != "EUR" {
+      let key = "${r[4]} ${slice(r[2], 0, 7)}"
+      if not has(rates, key) { return err("claim ${id}: missing rate for ${key}") }
+      cents = floor((cents * rates[key] + 5000) / 10000)
+    }
+    claims[id] = Claim { id: id, person: t.person, cents: cents }
+    t.claims = t.claims + 1
+    t.spent = t.spent + cents
+    trips[t.id] = t
+    let k = if has(kinds, r[3]) { kinds[r[3]] } else { Kind { name: r[3], spent: 0 } }
+    k.spent = k.spent + cents
+    kinds[r[3]] = k
+    total = total + cents
+  }
+  if len(keys(claims)) == 0 { return err("missing claims") }
+
+  let out = []
+  let teams = {}
+  for t in values(trips) {
+    push(out, "trip ${t.id} ${t.days} days ${t.claims} claims spent ${euros(t.spent)} left ${euros(t.allowance - t.spent)}")
+    let g = if has(teams, t.team) { teams[t.team] } else { Team { name: t.team, trips: 0, spent: 0, allowance: 0 } }
+    g.trips = g.trips + 1
+    g.spent = g.spent + t.spent
+    g.allowance = g.allowance + t.allowance
+    teams[t.team] = g
+  }
+  for g in sortBy(values(teams), g => g.name) {
+    push(out, "team ${g.name} ${g.trips} trips spent ${euros(g.spent)} left ${euros(g.allowance - g.spent)}")
+  }
+  for k in sortBy(sortBy(values(kinds), k => k.name), k => -k.spent) {
+    push(out, "kind ${k.name} ${euros(k.spent)} ${fixed(floor((2000 * k.spent + total) / (2 * total)) / 10, 1)}%")
+  }
+  let over = map(filter(values(trips), t => t.spent > t.allowance), t => t.id)
+  push(out, "over " + if len(over) == 0 { "none" } else { join(over, " ") })
+  let big = sortBy(sortBy(values(claims), c => c.id), c => -c.cents)[0]
+  push(out, "largest ${big.id} ${big.person} ${euros(big.cents)}")
+  push(out, "total ${euros(total)} of ${euros(sum(map(values(trips), t => t.allowance)))}")
+  return ok(out)
+}
+
+for line in report(args())? { print(line) }

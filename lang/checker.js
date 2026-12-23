@@ -1454,8 +1454,10 @@ export function check(src, ast) {
         return UNIT;
       }
       case 'run': {
-        arity(e, 2, 'run(argsList, stdinText)');
-        const [at, st] = args();
+        if (e.args.length !== 3) arity(e, 2, 'run(argsList, stdinText), or run(argsList, stdinText, files) for a program that reads files');
+        const [at, st, ft] = args();
+        if (ft && !unify(ft, mapT(STR))) diag(e.args[2], `run() takes the files as a map of str to str third, but this is a ${tn(ft)}`,
+          'The program reads these files by name, from memory; the disk is not touched.', 'pass each file\'s name and text: run(["sales.csv"], "", {"sales.csv": "day,total\\n1,20\\n"})');
         if (!unify(at, listT(STR))) diag(e.args[0], `run() takes the program's arguments as a list<str> first, but this is a ${tn(at)}`,
           'run(args, stdin) runs this file\'s top-level code as if from the command line: args() returns that list.',
           prune(at).k === 'str' ? `put it in a list: run([${snippet(e.args[0])}], ${e.args[1] ? snippet(e.args[1]) : '""'})` : 'pass a list of strs, [] for no arguments.');

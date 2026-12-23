@@ -1,0 +1,144 @@
+// Bakery batches: good pieces, cost and margin per recipe, pieces per day, use of ingredients and what to buy.
+// Stops with an error on anything it cannot trust.
+struct Item { name, unit, pack, price, stock, min, used }
+struct Use { item, amount }
+struct Recipe { name, pieces, cents, needs, batches, runs, good, cost, margin }
+struct Day { date, batches, good, burnt }
+
+fn table(path, header) uses fs {
+  let rows = parseCsv(readFile(path)?)?
+  let want = split(header, ",")
+  if len(rows) == 0 or rows[0] != want { return err("${path}: expected the header ${header}") }
+  let body = slice(rows, 1, len(rows))
+  for row in body {
+    if len(row) != len(want) { return err("${path}: expected ${len(want)} fields in ${join(row, ",")}") }
+    if contains(row, "") { return err("${path}: empty field in ${join(row, ",")}") }
+  }
+  return ok(body)
+}
+
+fn whole(s, low) {
+  if not matches(s, `^[0-9]+$`) { return err("bad number ${s}") }
+  let v = int(s)?
+  if v < low { return err("bad number ${s}, expected at least ${low}") }
+  return ok(v)
+}
+
+fn text(j, key) {
+  let s = jsonStr(field(j, key))?
+  if s == "" { return err("missing ${key}") }
+  return ok(s)
+}
+
+fn size(j, key) {
+  let n = jsonNum(field(j, key))?
+  if not isInt(n) or n < 1 { return err("bad ${key} ${n}") }
+  return ok(n)
+}
+
+fn array(j, key) {
+  let v = field(j, key)
+  if jsonType(v) != "array" { return err("missing list ${key}") }
+  return ok(jsonList(v))
+}
+
+fn readShelf(rows) {
+  let shelf = {}
+  for r in rows {
+    if has(shelf, r[0]) { return err("${r[0]} is listed twice in the ingredients file") }
+    if not contains(["g", "ml", "pc"], r[1]) { return err("${r[0]}: bad unit ${r[1]}") }
+    if not matches(r[3], `^[0-9]+\.[0-9]{2}$`) { return err("${r[0]}: bad price ${r[3]}") }
+    let price = whole(replace(r[3], ".", ""), 1)?
+    shelf[r[0]] = Item { name: r[0], unit: r[1], pack: whole(r[2], 1)?, price: price, stock: whole(r[4], 0)?, min: whole(r[5], 0)?, used: 0 }
+  }
+  return ok(shelf)
+}
+
+fn readRecipes(doc, shelf) {
+  let recipes = {}
+  for r in array(doc, "recipes")? {
+    let name = text(r, "name")?
+    if has(recipes, name) { return err("recipe ${name} is listed twice") }
+    let needs = []
+    for x in array(r, "items")? {
+      let item = text(x, "item")?
+      let unit = text(x, "unit")?
+      if any(needs, u => u.item == item) { return err("${name}: ${item} is listed twice") }
+      if not has(shelf, item) { return err("${name}: ${item} is missing from the ingredients file") }
+      if unit != shelf[item].unit { return err("${name}: ${item} is in ${unit}, expected ${shelf[item].unit}") }
+      push(needs, Use { item: item, amount: size(x, "amount")? })
+    }
+    recipes[name] = Recipe { name: name, pieces: size(r, "pieces")?, cents: size(r, "cents")?, needs: needs, batches: 0, runs: 0, good: 0, cost: 0, margin: 0 }
+  }
+  return ok(recipes)
+}
+
+fn euros(c) { return fixed(c / 100, 2) }
+
+fn report(paths) uses fs {
+  if len(paths) != 3 { return err("expected three files: recipes, ingredients, batches") }
+  let shelf = readShelf(table(paths[1], "item,unit,pack,price,stock,minimum")?)?
+  let recipes = readRecipes(parseJson(readFile(paths[0])?)?, shelf)?
+  let seen = {}
+  let days = {}
+  for b in table(paths[2], "batch,date,recipe,runs,baked,burnt,good")? {
+    if has(seen, b[0]) { return err("batch ${b[0]} is listed twice") }
+    seen[b[0]] = true
+    if not matches(b[1], `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`) { return err("bad date ${b[1]}") }
+    parseDate(b[1])?
+    if not has(recipes, b[2]) { return err("batch ${b[0]}: recipe ${b[2]} is missing from the recipes file") }
+    let r = recipes[b[2]]
+    let runs = whole(b[3], 1)?
+    let baked = whole(b[4], 1)?
+    let burnt = whole(b[5], 0)?
+    let good = whole(b[6], 0)?
+    if baked != runs * r.pieces { return err("batch ${b[0]}: expected ${runs * r.pieces} pieces baked, got ${baked}") }
+    if burnt + good != baked { return err("batch ${b[0]}: expected burnt and good to add up to ${baked}") }
+    r.batches = r.batches + 1
+    r.runs = r.runs + runs
+    r.good = r.good + good
+    recipes[r.name] = r
+    let d = if has(days, b[1]) { days[b[1]] } else { Day { date: b[1], batches: 0, good: 0, burnt: 0 } }
+    d.batches = d.batches + 1
+    d.good = d.good + good
+    d.burnt = d.burnt + burnt
+    days[b[1]] = d
+  }
+  if len(keys(seen)) == 0 { return err("missing batches") }
+
+  let out = []
+  for r in values(recipes) {
+    let cost = 0
+    for u in r.needs {
+      let it = shelf[u.item]
+      it.used = it.used + r.runs * u.amount
+      shelf[u.item] = it
+      cost = cost + r.runs * u.amount * it.price / it.pack
+    }
+    r.cost = floor(cost + 0.5)
+    r.margin = r.good * r.cents - r.cost
+    recipes[r.name] = r
+    push(out, "${r.name}: ${r.batches} batches, ${r.good} good, cost ${euros(r.cost)}, margin ${euros(r.margin)}")
+  }
+  for d in sortBy(values(days), d => d.date) { push(out, "${d.date}: ${d.batches} batches, ${d.good} good, ${d.burnt} burnt") }
+  let buy = []
+  let bill = 0
+  for it in values(shelf) {
+    let left = it.stock - it.used
+    if left < 0 { return err("bad stock of ${it.name}: ${it.used} used, but there were ${it.stock}") }
+    push(out, "${it.name}: used ${it.used} ${it.unit}, left ${left} ${it.unit}")
+    if left < it.min {
+      let packs = ceil((it.min - left) / it.pack)
+      push(buy, "buy ${it.name}: ${packs} packs, ${euros(packs * it.price)}")
+      bill = bill + packs * it.price
+    }
+  }
+  if len(buy) == 0 { push(buy, "buy nothing") }
+  for l in buy { push(out, l) }
+  let all = values(recipes)
+  push(out, "best ${sortBy(sortBy(all, r => r.name), r => -r.margin)[0].name}")
+  push(out, "total cost ${euros(sum(map(all, r => r.cost)))}, margin ${euros(sum(map(all, r => r.margin)))}, to buy ${euros(bill)}")
+  return ok(out)
+}
+
+for line in report(args())? { print(line) }

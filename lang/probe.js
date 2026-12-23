@@ -3,12 +3,14 @@
 // Agents write to the ticket's happy path; a ticket rarely says what to do with a row that
 // reads `12a`, a missing JSON field, or an empty file, so the program prints a normal-looking
 // answer built from a default and nobody finds out. The probe takes the inputs the program's
-// own tests already pass to run(args, stdin), corrupts one thing at a time, reruns the program,
+// own tests already pass to run(args, stdin, files), corrupts one thing at a time, reruns the program,
 // and reports every corrupted copy that still got a normal answer.
 //
 // It is only possible because the checker proves which programs are pure: a program whose
 // effect set is empty cannot touch the network, files or the environment, so running it on
-// dozens of made-up inputs is safe with no setup. Programs with any effect are not probed.
+// dozens of made-up inputs is safe with no setup. A program whose only effect is fs is probed too: the
+// files its tests used are held in memory (cli --memory-files), so it never opens or writes a real one.
+// Programs that use net or env are not probed.
 //
 // Two filters keep it from asking about things that do not matter:
 //  - a corruption whose output equals the uncorrupted output is dropped (the program never
@@ -25,7 +27,9 @@ const MAX_CORRUPTIONS = 60;
 const CONCURRENCY = 6;
 const TIMEOUT_MS = 8000;
 
-const key = (inp) => JSON.stringify([inp.args, inp.stdin]);
+const filesOf = (inp) => inp.files ?? {};
+const key = (inp) => JSON.stringify([inp.args, inp.stdin, Object.entries(filesOf(inp)).sort(([a], [b]) => (a < b ? -1 : 1))]);
+const size = (i) => i.args.join('').length + i.stdin.length + Object.values(filesOf(i)).join('').length;
 
 // ---------- corruptions ----------
 
@@ -210,11 +214,12 @@ function eventLines(rows) {
   return best;
 }
 
-// Every corruption of every slot of one input: each arg, then stdin.
+// Every corruption of every slot of one input: each arg, then stdin, then each file.
 function corruptionsOf(inp) {
   const out = [];
-  const slots = [...inp.args.map((v, i) => ({ v, label: `argument ${i + 1}`, set: (t) => ({ args: inp.args.map((x, j) => j === i ? t : x), stdin: inp.stdin }) })),
-    { v: inp.stdin, label: 'standard input', set: (t) => ({ args: inp.args, stdin: t }) }];
+  const slots = [...inp.args.map((v, i) => ({ v, label: `argument ${i + 1}`, set: (t) => ({ ...inp, args: inp.args.map((x, j) => j === i ? t : x) }) })).filter(s => !(s.v in filesOf(inp))), // a file's name is not data
+    { v: inp.stdin, label: 'standard input', set: (t) => ({ ...inp, stdin: t }) },
+    ...Object.entries(filesOf(inp)).map(([name, v]) => ({ v, label: `file "${name}"`, set: (t) => ({ ...inp, files: { ...inp.files, [name]: t } }) }))];
   for (const s of slots) {
     if (!s.v.trim()) continue;
     const cs = jsonCorruptions(s.v) ?? (s.v.includes('\n') || s.v.includes(',') ? textCorruptions(s.v) : []);
@@ -232,12 +237,23 @@ function corruptionsOf(inp) {
 
 function runOnce(file, inp) {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [CLI, '--sandbox', file, ...inp.args], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = '', stderr = '', done = false;
+    const mem = !!inp.mem;
+    const p = spawn(process.execPath, [CLI, '--sandbox', ...(mem ? ['--memory-files'] : []), file, ...inp.args], { stdio: ['pipe', 'pipe', 'pipe', ...(mem ? ['pipe', 'pipe'] : [])] });
+    let stdout = '', stderr = '', done = false, writes = '';
+    if (mem) {
+      p.stdio[4].on('data', d => { writes += d; });
+      p.stdio[3].on('error', () => {});
+      p.stdio[3].end(JSON.stringify(filesOf(inp)));
+    }
     const t = setTimeout(() => { if (!done) { p.kill('SIGKILL'); } }, TIMEOUT_MS);
     p.stdout.on('data', d => { stdout += d; });
     p.stderr.on('data', d => { stderr += d; });
-    p.on('close', (code, signal) => { done = true; clearTimeout(t); resolve({ code: signal ? 124 : code, stdout, stderr }); });
+    p.on('close', (code, signal) => { done = true; clearTimeout(t); 
+      // what the program wrote to files is part of its answer: the last text of each one
+      const last = new Map(writes.split('\n').filter(Boolean).map(l => JSON.parse(l)));
+      for (const [name, text] of last) stdout += `[wrote ${name}]\n${text}${text.endsWith('\n') ? '' : '\n'}`;
+      resolve({ code: signal ? 124 : code, stdout, stderr });
+    });
     p.stdin.on('error', () => {});
     p.stdin.end(inp.stdin);
   });
@@ -249,7 +265,7 @@ const sameLines = (a, b) => a.split('\n').sort().join('\n') === b.split('\n').so
 // input) that is gone, or holds "none" or a dash where its answer was: there was no answer to give.
 const BLANK = /^(none|null|nan|n\/a|-+|infinity|-infinity)$/i;
 function lostAnswer(base, r, inp) {
-  const from = inp.args.join(' ') + ' ' + inp.stdin;
+  const from = [...inp.args, inp.stdin, ...Object.values(filesOf(inp))].join(' ');
   const now = r.stdout.split('\n');
   const holed = (l) => /\S\s{2,}\S|\s$/.test(l); // "longest  0": the name printed as nothing
   return base.stdout.split('\n').some((was) => {
@@ -278,22 +294,24 @@ const loud = (r, base) => {
   return r.stdout.split('\n').some(l => !normal.has(l) && LOUD.test(l));
 };
 
-// inputs: every { args, stdin } the passing tests gave run(...), recorded as they ran.
+// inputs: every { args, stdin, files } the passing tests gave run(...), recorded as they ran.
 // Returns { skipped: reason } or { tried, silent: [{ what, input, output }] }.
 export async function probe(file, inputs, effects) {
-  if (effects.size) return { skipped: `this program uses ${[...effects.keys()].join(', ')}; the probe only runs programs that cannot reach the outside world` };
-  if (!inputs.length) return { noRun: true };
+  const reach = [...effects.keys()].filter(c => c !== 'fs');
+  if (reach.length) return { skipped: `this program uses ${reach.join(', ')}; the probe only runs programs that cannot reach the outside world` };
+  const mem = effects.has('fs');
+  if (!inputs.length || (mem && !inputs.some(i => Object.keys(filesOf(i)).length))) return { noRun: true, mem };
+  if (mem) inputs = inputs.map(i => ({ ...i, mem }));
   const covered = new Set(inputs.map(key));
 
   // the base for corruption, per arg/stdin shape: the longest test input the program accepts
   // (an input it already rejects says nothing about bad input it lets through)
   const distinct = [...new Map(inputs.map(i => [key(i), i])).values()].slice(0, 12);
   const firstRuns = await pool(distinct, CONCURRENCY, (i) => runOnce(file, i));
-  const size = (i) => i.args.join('').length + i.stdin.length;
   const byShape = new Map();
   distinct.forEach((inp, i) => {
     if (failed(firstRuns[i])) return;
-    const shape = `${inp.args.length}:${inp.stdin ? 1 : 0}`;
+    const shape = `${inp.args.length}:${inp.stdin ? 1 : 0}:${Object.keys(filesOf(inp)).length}`;
     if (!byShape.has(shape) || size(inp) > size(byShape.get(shape).inp)) byShape.set(shape, { inp, run: firstRuns[i] });
   });
   const bases = [...byShape.values()];
@@ -307,6 +325,12 @@ export async function probe(file, inputs, effects) {
       seenInputs.add(k);
       jobs.push({ ...c, base: b.run, from: b.inp });
     }
+  }
+  // several files can hold more corruptions than the limit: take them in turn, so none is left out
+  if (mem && jobs.length > MAX_CORRUPTIONS) {
+    const nth = new Map();
+    for (const j of jobs) { const n = nth.get(j.slot) ?? 0; nth.set(j.slot, n + 1); j.turn = n; }
+    jobs.sort((a, b) => a.turn - b.turn);
   }
   const chosen = jobs.slice(0, MAX_CORRUPTIONS);
   const runs = await pool(chosen, CONCURRENCY, (j) => runOnce(file, j.input));
@@ -324,12 +348,15 @@ export async function probe(file, inputs, effects) {
   // variant is safe to call valid in every format: the last line with or without its line break.
   const refused = [];
   for (const b of bases) {
-    const t = b.inp.stdin;
+    const texts = [{ t: b.inp.stdin, label: 'standard input', set: (t) => ({ ...b.inp, stdin: t }) },
+      ...Object.entries(filesOf(b.inp)).map(([name, t]) => ({ t, label: `file "${name}"`, set: (x) => ({ ...b.inp, files: { ...b.inp.files, [name]: x } }) }))];
+    for (const { t, label, set } of texts) {
     if (!t.trim()) continue;
-    const alt = { args: b.inp.args, stdin: t.endsWith('\n') ? t.replace(/\r?\n$/, '') : t + '\n' };
+    const alt = set(t.endsWith('\n') ? t.replace(/\r?\n$/, '') : t + '\n');
     if (covered.has(key(alt))) continue;
     const r = await runOnce(file, alt);
-    if (failed(r) || r.stdout !== b.run.stdout) refused.push({ what: t.endsWith('\n') ? 'standard input without the line break after its last line' : 'standard input with a line break after its last line', input: alt, output: r.stdout + r.stderr, base: b.run.stdout });
+    if (failed(r) || r.stdout !== b.run.stdout) refused.push({ what: t.endsWith('\n') ? `${label} without the line break after its last line` : `${label} with a line break after its last line`, input: alt, output: r.stdout + r.stderr, base: b.run.stdout });
+    }
   }
   return { tried: chosen.length, silent, refused };
 }
@@ -350,6 +377,7 @@ const verdict = (n) => [
 
 export function formatProbe(res) {
   if (res.skipped) return { text: `probe: skipped (${res.skipped})`, code: 0 };
+  if (res.noRun && res.mem) return { text: 'probe: no test gives the program its files, so bad input was not tried. Add a test per ticket example, with each file\'s name and text: expectEq(run(["data.csv"], "", {"data.csv": "file text\\n"}), "expected output\\n")', code: 0 };
   if (res.noRun) return { text: 'probe: no test runs the whole program, so bad input was not tried. Add a test per ticket example: expectEq(run(["arg"], "stdin text"), "expected output\\n")', code: 0 };
   if (!res.tried) return { text: '', code: 0 }; // the test inputs are empty: nothing to corrupt
   const ref = (res.refused ?? []).flatMap(x => [`✗ probe: valid input written another way got a different answer: ${x.what}`,
@@ -362,7 +390,6 @@ export function formatProbe(res) {
   const lines = [`✗ probe: ${n} of ${res.tried} corrupted copies of the test input still printed a normal answer (exit 0, no error):`];
   for (const s of res.silent.slice(0, 12)) lines.push(`    • ${s.what}\n        printed: ${clip(s.output) || '(nothing)'}`);
   if (n > 12) lines.push(`    … and ${n - 12} more`);
-  const size = (i) => i.args.join('').length + i.stdin.length;
   const ex = res.silent.map(x => x.input).sort((a, b) => size(a) - size(b))[0];
   lines.push(
     '  A normal-looking answer built from bad data hides the problem from whoever reads the output.',
@@ -371,7 +398,7 @@ export function formatProbe(res) {
     '  function that returns a Result and use ? at the top level (it ends the program with "error: ..." and',
     '  exit 1), or eprint the reason and exit(1). For an empty list, there is no max, min, best or average.',
     '  If a normal answer really is right for one of these, add a test that expects it, e.g.',
-    `    test "accepts this" { expectEq(run([${ex.args.map(vowStr).join(', ')}], ${vowStr(ex.stdin)}), "...") }`,
+    `    test "accepts this" { expectEq(run([${ex.args.map(vowStr).join(', ')}], ${vowStr(ex.stdin)}${Object.keys(filesOf(ex)).length ? `, {${Object.entries(filesOf(ex)).map(([n, t]) => `${vowStr(n)}: ${vowStr(t)}`).join(', ')}}` : ''}), "...") }`,
     '  and the probe stops asking about that input.',
     ...verdict(n + (res.refused ?? []).length),
   );

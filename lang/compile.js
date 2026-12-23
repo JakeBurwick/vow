@@ -22,7 +22,7 @@ const TRAP_BUILTINS = new Set(['range', 'repeat', 'redirect', 'toJson', 'prettyJ
   'sqrt', 'pow', 'exp', 'ln', 'log', 'sin', 'cos', 'tan', 'atan2', 'ceil', 'trunc', 'randomInt', 'dateParts', 'isoDate', 'daysBetween', 'expect', 'expectEq', 'expectErr']);
 // builtins that run(args, stdin) in a test swaps out for the inner program run: compiled
 // calls look them up on $B at call time instead of binding them once
-const SWAPPABLE = new Set(['print', 'eprint', 'args', 'readLine', 'readAll']);
+const SWAPPABLE = new Set(['print', 'eprint', 'args', 'readLine', 'readAll', 'readFile', 'writeFile', 'appendFile']);
 // builtins that call back into Vow code: compiled to prelude helpers ($map / $mapA, ...),
 // in the same item order and with the same short-circuiting as lang/interp.js
 const HIGHER_ORDER = { map: 2, filter: 2, any: 2, all: 2, count: 2, fold: 3, sortWith: 2 };
@@ -297,11 +297,11 @@ function PRELUDE() {
   // run(args, stdin) from a test: the top-level code again, in a fresh state (stack, steps,
   // top-level lets are reassigned by $main), with print/args/readLine/readAll swapped for the
   // test's I/O. Same contract as the interpreter's run builtin (lang/interp.js).
-  async function $run(argv, stdin, node) {
+  async function $run(argv, stdin, files, node) {
     const lines = [];
-    const saved = { print: $B.print, eprint: $B.eprint, args: $B.args, readLine: $B.readLine, readAll: $B.readAll };
+    const saved = { print: $B.print, eprint: $B.eprint, args: $B.args, readLine: $B.readLine, readAll: $B.readAll, readFile: $B.readFile, writeFile: $B.writeFile, appendFile: $B.appendFile };
     const d0 = $D, l0 = $ln, s0 = $S;
-    Object.assign($B, testIO(argv, stdin, lines));
+    Object.assign($B, testIO(argv, stdin, lines, files, saved));
     $D = 0; $ln = 1; $S = 0;
     try { await $main(); }
     catch (e) { if (!e?.vowExit) throw runTrap(e, node, $src); if (e.exitMessage) lines.push(e.exitMessage); } // exit() inside run() just ends that run
@@ -583,8 +583,8 @@ export function compile(src, ast, opts = {}) {
   function cBuiltin(name, args, nr, fx) {
     if (!builtinNames.has(name)) unsupported(`unknown builtin ${name}`);
     if (name === 'run') {
-      if (args.length !== 2) unsupported('run arity');
-      return aw(`$run(${args[0]}, ${args[1]}, ${nr})`, true, fx);
+      if (args.length !== 2 && args.length !== 3) unsupported('run arity');
+      return aw(`$run(${args[0]}, ${args[1]}, ${args[2] ?? 'undefined'}, ${nr})`, true, fx);
     }
     if (name === 'sortBy') {
       if (args.length !== 2) unsupported('sortBy arity');

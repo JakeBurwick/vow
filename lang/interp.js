@@ -322,10 +322,37 @@ function parseIsoDate(s) {
 // (a literal in the call, a let, a helper, a loop). Null: not recording.
 export const runRecorder = { inputs: null };
 
-export function testIO(argv, stdin, lines) {
-  runRecorder.inputs?.push({ args: [...argv], stdin });
+// Files held in memory, for run(args, stdin, files) and for the probe's reruns: reads see them,
+// writes change only them, and the disk is never touched. onWrite hears every write.
+export function memoryFiles(files, onWrite = () => {}) {
+  const name = (p) => p.replace(/^(\.\/)+/, '');
+  const held = new Map([...files].map(([p, text]) => [name(p), text]));
+  const put = (p, text) => { held.set(name(p), text); onWrite(name(p), text); return { tag: 'ok', val: true }; };
+  return {
+    readFile: ([p]) => held.has(name(p)) ? { tag: 'ok', val: held.get(name(p)) } : { tag: 'err', val: `could not read "${p}": ENOENT` },
+    writeFile: ([p, text]) => put(p, text),
+    appendFile: ([p, text]) => put(p, (held.get(name(p)) ?? '') + text),
+  };
+}
+
+// files: the test's in-memory files (a Vow map), or undefined; then the program reads the real
+// disk through host, and what it read is recorded so the probe can corrupt that too.
+export function testIO(argv, stdin, lines, files, host) {
+  const rec = { args: [...argv], stdin, files: files ? Object.fromEntries(files) : {} };
+  runRecorder.inputs?.push(rec);
+  const wrote = new Set();
+  const io = files ? memoryFiles(files) : {
+    readFile: async (a, ...rest) => {
+      const r = await host.readFile(a, ...rest);
+      if (r.tag === 'ok' && !wrote.has(a[0]) && !(a[0] in rec.files)) rec.files[a[0]] = r.val;
+      return r;
+    },
+    writeFile: (a, ...rest) => { wrote.add(a[0]); return host.writeFile(a, ...rest); },
+    appendFile: (a, ...rest) => { wrote.add(a[0]); return host.appendFile(a, ...rest); },
+  };
   let buf = stdin;
   return {
+    ...io,
     print: (args) => { lines.push(args.map(a => display(a)).join(' ')); return UNIT; },
     // run() returns stdout and stderr lines together, in the order they were written
     eprint: (args) => { lines.push(args.map(a => display(a)).join(' ')); return UNIT; },
@@ -850,13 +877,13 @@ export function createRun(src, ast, opts = {}) {
       if (r.tag === 'err') return UNIT;
       trap(node, 'TestFailure', 'expectErr(...) failed: the Result is ok', `expected an err, actual: ${display(r, 1)}`);
     },
-    // run(args, stdin): this file's top-level code, in a fresh state, with print captured;
+    // run(args, stdin, files?): this file's top-level code, in a fresh state, with print captured;
     // returns what it printed. The compiled backend has its own $run with the same contract.
-    run: async ([argv, stdin], node) => {
+    run: async ([argv, stdin, files], node) => {
       const lines = [];
-      const saved = { print: builtins.print, eprint: builtins.eprint, args: builtins.args, readLine: builtins.readLine, readAll: builtins.readAll };
+      const saved = { print: builtins.print, eprint: builtins.eprint, args: builtins.args, readLine: builtins.readLine, readAll: builtins.readAll, readFile: builtins.readFile, writeFile: builtins.writeFile, appendFile: builtins.appendFile };
       const outer = { globals: st.globals, modGlobals: st.modGlobals, stack: st.stack, steps: st.steps };
-      Object.assign(builtins, testIO(argv, stdin, lines));
+      Object.assign(builtins, testIO(argv, stdin, lines, files, saved));
       fresh();
       try { await drive(program()); }
       catch (e) { if (!e?.vowExit) throw runTrap(e, node, src); if (e.exitMessage) lines.push(e.exitMessage); } // exit() inside run() just ends that run

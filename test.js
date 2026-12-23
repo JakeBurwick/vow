@@ -7,7 +7,7 @@ import { runTests, formatReport } from './lang/testing.js';
 import { formatDiag, VowError } from './lang/diagnostics.js';
 import { EXAMPLES } from './examples.js';
 import { loadProgram, nodeHost } from './lang/modules.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -1112,6 +1112,15 @@ for (const [dir, needles] of moduleDiagTests) {
   const logF = prog('probe-log', logBody);
   // refuses a last line with no line break: valid input, so the probe must say so
   const strictNl = prog('probe-nl', 'let all = readAll()?\nif not endsWith(all, "\\n") {\n  print("error: last line cut off")\n  exit(1)\n}\nprint("lines ${len(lines(all))}")\ntest "two" { expectEq(run([], "a 1\\nb 2\\n"), "lines 2\\n") }\n');
+  // programs that read files: run(args, stdin, files), and the probe on in-memory files
+  const sumBody = 'let a = args()\nlet total = 0\nfor r in lines(readFile(a[0])?) {\n  let f = split(r, ",")\n  if f[0] != "id" { total = total + ADD }\n}\nwriteFile("vow-test-out.txt", "total ${total}\\n")?\nprint("done")\ntest "sum" { expectEq(run(["s.csv"], "", {"s.csv": "id,qty\\nA,2\\nB,3\\n"}), "done\\n") }\ntest "no such file" { expectEq(run(["x.csv"], "", {"s.csv": ""}), "error: could not read \\"x.csv\\": ENOENT\\n") }\n';
+  const fileSilent = prog('probe-file', 'fn qty(t) {\n  return match num(t) {\n    ok(n) => n\n    err(_) => 0\n  }\n}\n' + sumBody.replace('ADD', 'qty(f[1])'));
+  const fileLoud = prog('probe-file-loud', sumBody.replace('ADD', 'num(f[1])?'));
+  const fileNoRun = prog('probe-file-norun', 'print(readFile("s.csv")?)\ntest "t" { expect(1 == 1) }\n');
+  const fileArg = prog('probe-file-arg', 'print("x")\ntest "t" { expectEq(run([], "", {"a": 1}), "x\\n") }\n');
+  const diskFile = join(dirname(fileSilent), 'disk.csv');
+  writeFileSync(diskFile, 'id,qty\nA,2\n');
+  const fileDisk = prog('probe-file-disk', `let total = 0\nfor r in lines(readFile(${JSON.stringify(diskFile)})?) {\n  let f = split(r, ",")\n  if f[0] != "id" {\n    match num(f[1]) {\n      ok(n) => { total = total + n }\n      err(_) => {}\n    }\n  }\n}\nprint("total \${total}")\ntest "disk" { expectEq(run([], ""), "total 2\\n") }\n`);
   const modMain = join(here, 'compile-test', 'modules', 'tests', 'main.vow');
   const modGeo = join(here, 'compile-test', 'modules', 'tests', 'geo.vow');
   checks.push(
@@ -1136,6 +1145,13 @@ for (const [dir, needles] of moduleDiagTests) {
     ['probe: a test input built by a helper is probed', cli(['test', viaFn]), r => r.status === 1 && r.stdout.includes('dates in fields 2 and 3 swapped')],
     ['probe: an event log with an event repeated is flagged', cli(['test', logF]), r => r.status === 1 && r.stdout.includes('line 3 (the last T-1 line) appears twice')],
     ['probe: one line alone is flagged when a result line vanishes', cli(['test', logF]), r => r.status === 1 && r.stdout.includes('only line 1, no other data')],
+    ['run with files: a file corruption is flagged, with what the program would have written', cli(['test', fileSilent]), r => r.status === 1 && r.stdout.includes('2 tests, 2 passed') && r.stdout.includes('file "s.csv": line 2, field 2 ("2") is "12a"') && r.stdout.includes('[wrote vow-test-out.txt]\\ntotal 3') && r.stdout.includes('run(["s.csv"], "", {"s.csv": ""})')],
+    ['run with files: the interpreter gives the same report', cli(['--interp', 'test', fileSilent]), r => r.stdout === cli(['test', fileSilent]).stdout],
+    ['run with files: a program that refuses bad numbers is not flagged for them', cli(['test', fileLoud]), r => r.stdout.includes('2 tests, 2 passed') && !r.stdout.includes('is "12a"')],
+    ['run with files: nothing is written to disk', { ok: !existsSync('vow-test-out.txt') }, r => r.ok],
+    ['a program that reads files but whose tests give it none is told how', cli(['test', fileNoRun]), r => r.status === 0 && r.stdout.includes('no test gives the program its files')],
+    ['run with files: the map must hold text', cli(['--check', fileArg]), r => r.status === 1 && r.stderr.includes('map of str to str third')],
+    ['a file a test reads from the real disk is probed from memory, and left alone', cli(['test', fileDisk]), r => r.status === 1 && r.stdout.includes('disk.csv": line 2, field 2 ("2") is "12a"') && readFileSync(diskFile, 'utf8') === 'id,qty\nA,2\n'],
     ['probe: refusing valid input without a final line break is reported', cli(['test', strictNl]), r => r.status === 1 && r.stdout.includes('valid input written another way got a different answer')],
     ['probe: a report with flags ends on the verdict, not on the off switch', cli(['test', logF]), r => /✗ vow test FAILED: the tests pass, the probe does not\. .* so the program is not finished\.\n$/.test(r.stdout) && !r.stdout.includes('--no-probe')],
     ['probe: a refused valid input ends on the same verdict', cli(['test', strictNl]), r => /✗ vow test FAILED: .*The input above is still open.*\n$/.test(r.stdout)],

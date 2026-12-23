@@ -754,6 +754,22 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
       </div>
 
       <div class="bench-item">
+        <h3 class="result-h">Bad input probe: programs that read files</h3>
+        <div class="result-wrap"><table class="result">
+          <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">programs that flagged all of it</th><th scope="col">valid input</th></tr></thead>
+          <tbody>
+            <tr><td>Vow, probe on files</td><td class="best">100%</td><td class="best">24 of 24</td><td class="best">144 of 144</td></tr>
+            <tr><td>Python, given the guide's advice</td><td class="best">100%</td><td class="best">24 of 24</td><td class="best">144 of 144</td></tr>
+            <tr><td>Vow, advice only</td><td>92%</td><td>21 of 24</td><td>136 of 144</td></tr>
+            <tr><td>Vow, no probe or advice</td><td>41%</td><td>2 of 24</td><td class="best">144 of 144</td></tr>
+            <tr><td>Python</td><td>39%</td><td>1 of 24</td><td class="best">144 of 144</td></tr>
+            <tr><td>TypeScript</td><td>20%</td><td>0 of 24</td><td class="best">144 of 144</td></tr>
+          </tbody>
+        </table></div>
+        <p class="result-note">The bad input probe runs after a program's tests pass. It corrupts the test input and reports any copy that still gets a normal answer. It used to skip programs that open files. The probe now corrupts files too, using copies held in memory. A separate agent wrote three tasks: travel claims, bakery batches, and harbour dues. Each task reads two or three CSV, JSON, or text log files. On December 23, 2026, Claude Sonnet 5.6 wrote 24 programs per row. Vow with the probe flagged 288 of 288 bad data cases. Python also flagged 288 of 288 cases when its prompt included the Vow guide's paragraph on what the probe tries. Python ran no probe. Writing 24 Python programs cost $2.28; 24 Vow programs cost $5.53. Without the paragraph, Python flagged 111 of 288 and TypeScript flagged 59 of 288. Vow without the paragraph or the probe flagged 119 of 288. Vow with the paragraph and a probe skipping file programs flagged 265 of 288. Going from 265 to 288 is small enough to be chance. On this model, most of the gain comes from the written advice, which also works in Python. Without the probe on files, 8 of 24 Vow programs refused valid files missing a final line break. With it, 0 of 24 did. Python and TypeScript lacked this advice in earlier sets on this page, so part of Vow's lead there may come from the advice.</p>
+      </div>
+
+      <div class="bench-item">
         <h3 class="result-h">Speed: recursive fib(32)</h3>
         <p class="result-note">Measured Oct 7, 2026.</p>
         <div class="result-wrap"><table class="result">
