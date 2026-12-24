@@ -528,3 +528,16 @@ Fresh set bad10 (travel-claims: 3 CSV files; bakery-batches: JSON and 2 CSV file
 - The probe raised one false alarm in 167 corrupted copies on the three Vow references (claims.csv cut to one line). Two of the 24 new-probe programs were left with a warning.
 - Python's paragraph is reworded where it named Vow commands, and says the probe is run on the finished program. It sits in the prompt, not in a long guide, so it may be easier to notice.
 - Every row was scored with its own version of Vow: the older one cannot parse the new `run`, and a program that fails to start would count as loud. No solution is close to a reference (at most 28% of lines in common).
+
+**The same tickets on a smaller model, Claude Haiku 5.5 (2026-12-23).** 24 programs per row, same prompts and scoring, $1.07 in all. The Sonnet solutions were moved out of the working folders first; no program shares more than 23% of its lines with a reference or an earlier solution.
+
+| condition | traps loud | programs loud on every trap | happy (hidden) | cost |
+|---|---|---|---|---|
+| **Python, with the guide's probe paragraph in its prompt** | **263/288 (91%)** | **14/24** | 144/144 | $0.28 |
+| Vow, probe on files | 191/288 (66%) | 4/24 | 144/144 | $0.65 |
+| Python | 102/288 (35%) | 0/24 | 144/144 | $0.14 |
+
+- **Python with the paragraph beats Vow with the probe** (p = 0.0004, shuffling whole programs within each task). Both beat plain Python (p < 0.0001).
+- **5 of the 24 Vow programs have no test block, so the probe never ran on them.** They caught 21/60 (35%), the same as plain Python. The ticket's own checker said PASS and the agents stopped there. One more program was left with the probe failing (4/12).
+- **A clean probe is not enough either.** The 18 programs that pass the probe caught 166/216 (77%). What they miss is mostly what the probe does not try: two files that disagree, the same id twice with different values, two stays at one berth. These groups were formed after the runs, so they are a description, not a controlled comparison.
+- Likely cause, not tested: the paragraph is on line 310 of a 346-line guide, and in the Python prompt it is the last thing the agent reads. No Haiku row was run with the paragraph in the Vow prompt, nor for Vow without the probe.
