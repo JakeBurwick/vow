@@ -142,6 +142,8 @@ python3 bench/hidden/run.py   # hidden-test correctness check
 
 ## Contact
 
+Vow by Jake Burwick, not affiliated with vow-lang.com.
+
 vowlang@proton.me. For security problems, see [SECURITY.md](SECURITY.md).
 
 ## License
