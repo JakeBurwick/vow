@@ -573,3 +573,15 @@ Fresh set bad11 (fun-run: JSON, CSV and a text log; flock-book: CSV and a text l
 - Three Python programs refused valid input (4 checks of 144), no Vow program did. That is not a clear difference (p = 0.20).
 - The Python text is in the prompt and the Vow text is in the guide, so the two rows still differ in where the advice sits.
 - False alarms: on 30 correct reference programs from earlier sets the new rules flag three, each accepting one id twice with different values. On the three bad11 references they flag nothing; the older part of the probe flags one (a bank statement with only its header).
+
+**The same paragraph in the Vow prompt (Haiku 5.5, 2026-12-25).** `vowpmt` is the new probe row above with one change: the paragraph Python gets also ends the Vow prompt, plus a sentence naming the command. Same Vow version, tickets and scoring, 24 programs, $1.14.
+
+| condition | traps loud | programs loud on every trap | happy (hidden) | cost |
+|---|---|---|---|---|
+| Vow, new probe, paragraph in the guide and the prompt | 266/288 (92%) | 16/24 | 139/144 | $1.14 |
+| Python, paragraph in the prompt | 264/288 (92%) | 16/24 | 140/144 | $0.42 |
+| Vow, new probe, paragraph in the guide only | 239/288 (83%) | 14/24 | 144/144 | $0.89 |
+
+- **With the advice in the same place, Vow and Python tie** (p = 0.47). Moving it into the prompt is a clear gain for Vow (p = 0.015), and all 24 programs pass `vow test`.
+- **So this set shows no advantage for Vow on bad data**, and Vow cost 2.7 times as much. It also cannot show one: both rows miss almost only the same three fun-run traps.
+- **The advice makes both languages refuse some valid input.** 4 of 8 Vow and 3 of 8 Python club-books programs reject a legal overdrawn account, a loss or a refund. Their error messages say "goes below zero" and "more is used than there is", so the likely cause is the phrase "more used than there is" in the paragraph, applied to money. The difference from the guide-only row (0 of 24 programs) is p = 0.08.
