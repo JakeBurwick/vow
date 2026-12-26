@@ -301,6 +301,8 @@ No edge for Vow here: TypeScript was perfect on all three, Python's misses were 
 
 ## Bad data nobody mentioned (2026-10-20)
 
+**Notice, December 26, 2026: All of the bad data tables below, from here to the end of the page, are unconfirmed.** In these tests the AI agents worked in a copy of the Vow project. That copy also held the hidden bad data cases. Some agents reported reading the list of cases. The old logs do not show how many did. This could have changed the scores of Vow, Python and TypeScript. Treat these scores as unconfirmed. A new round of tests has started. It gives each agent a folder without the hidden cases, and records every step. Its numbers will be added to this page.
+
 Question: when a ticket describes only the happy path, does the agent's program say something is wrong on bad data, or print a normal-looking answer? Three tickets (sales-report CSV, user-stats JSON, latency logs) that never mention errors or validation; hidden suites with 9 happy checks and 10-11 bad-data traps each, where no normal output is correct (bench/turf/bad/, README there). Claude Haiku 4.5, 4 agents per language, each solving all three (12 solutions per language). Every solution passed the visible checks on its first submission. `exit(code)` was added to Vow before the runs, with a neutral guide line.
 
 | | happy checks | bad-data traps flagged (loud) | silent |

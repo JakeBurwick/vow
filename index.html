@@ -664,6 +664,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Unmentioned bad data</h3>
+        <p class="result-note" id="bad-data-notice"><strong>Notice, December 26, 2026:</strong> All of the bad data tables on this page are unconfirmed. In these tests the AI agents worked in a copy of the Vow project. That copy also held the hidden bad data cases. Some agents reported reading the list of cases. The old logs do not show how many did. This could have changed the scores of Vow, Python and TypeScript. Treat these scores as unconfirmed. A new round of tests has started. It gives each agent a folder without the hidden cases, and records every step. Its numbers will be added to this page.</p>
         <p class="result-note">This benchmark measures whether agent programs report errors or output wrong answers when input contains unmentioned bad data. On Oct 20, 2026, Claude Haiku ran 4 agents per language across 3 rounds of 3 new tasks using CSV, JSON, and text logs. Tasks had 9 valid input tests and 10 to 12 bad data tests. Solutions passed all valid tests in rounds 2 and 3. Round 1 valid test passes were 108 of 108 for Vow and Python, and 104 for TypeScript.</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">round 1</th><th scope="col">round 2</th><th scope="col">round 3</th></tr></thead>
@@ -678,6 +679,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe</h3>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
         <p class="result-note">On November 15 and 16, 2026, we benchmarked Claude Haiku 5.5 on nine new tasks across three sets with CSV, JSON, and text log inputs. Each task had 9 valid input tests and 10 to 12 bad data tests that the task description never mentioned, testing 36 programs per row. The bad-input probe in <code>vow test</code> changes test inputs one item at a time, reruns the program on each copy, and lists every copy where the program still printed a normal looking answer. The probe runs automatically because Vow's checker proves the program cannot reach the network, files, or environment. Every Vow, TypeScript, and Python program passed every valid input test, except one Python program that missed one.</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">all</th><th scope="col">set 1</th><th scope="col">set 2</th><th scope="col">set 3</th></tr></thead>
@@ -693,6 +695,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe on Sonnet 5.5</h3>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
         <p class="result-note">On November 16, 2026, we reran the third set with logic problems in the data on Claude Sonnet 5.5, a larger model than Haiku 5.5. The tests used the same three tasks, the same prompts, and 12 programs per row, and every program in every row passed all 108 valid input tests. The table includes an extra row where the guide describes the probe but the probe is switched off, to check whether reading about the probe changes the result.</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">logic problems</th></tr></thead>
@@ -709,6 +712,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe: swapped dates</h3>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
         <p class="result-note">On December 7, 2026, we updated the vow test probe to swap two dates in a record so an end date lands before its start date. On December 11, 2026, a separate agent built three tasks involving car rentals in CSV format, van hires in JSON format, and library loans in a text log. Most bad-data cases are about dates across days, and Claude Sonnet 5.5 wrote 12 programs per row.</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">end before start</th></tr></thead>
@@ -725,6 +729,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe: fixed</h3>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
         <p class="result-note">We found a bug in the probe. It only read test inputs written directly inside the test's run(...) call. AI agents usually put the input in a variable first, and then the probe skipped the program and said no test ran the whole program. In the 36 saved Vow programs from the two sets before this one, 13 were skipped this way, so the earlier probe numbers on this page were measured with a probe that often did not run. Those numbers stay up as measured. The fix on December 17, 2026 records the inputs as the tests run. It also added checks for a log where one event appears twice and for a log cut down to one line. It also reworded the probe's warning, because agents read the old wording as permission to leave a warning unanswered. A separate agent that was not shown the probe built three new tasks: referendum counts in CSV format, theatre seat bookings in JSON format, and bus runs in a text log. Claude Sonnet 5.5 wrote 24 programs per row.</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">last five rounds</th><th scope="col">valid input</th></tr></thead>
@@ -741,6 +746,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe: three new tasks</h3>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">programs that flagged all of it</th><th scope="col">valid input</th></tr></thead>
           <tbody>
@@ -755,6 +761,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe: programs that read files</h3>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">programs that flagged all of it</th><th scope="col">valid input</th></tr></thead>
           <tbody>
@@ -780,6 +787,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe: learning the data's rules</h3>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language, on Claude Haiku 5.5</th><th scope="col">all bad data</th><th scope="col">programs that flagged all of it</th><th scope="col">valid input</th></tr></thead>
           <tbody>

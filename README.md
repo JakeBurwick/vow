@@ -96,6 +96,8 @@ Vow was measured with AI agents (Claude Haiku) on problems it was never tuned on
 
 Measured October and November 2026 (dates per row). Numbers may be out of date; `RESULTS.md` has the latest.
 
+Notice, December 26, 2026: All of the bad data rows in this table are unconfirmed. In these tests the AI agents worked in a copy of the Vow project. That copy also held the hidden bad data cases. Some agents reported reading the list of cases. The old logs do not show how many did. This could have changed the scores of Vow, Python and TypeScript. Treat these scores as unconfirmed. A new round of tests has started. It gives each agent a folder without the hidden cases, and records every step. Its numbers will be added here.
+
 | Measure | Vow | Comparison | Measured |
 |---|---|---|---|
 | Solutions with a silent bug (passed visible tests, wrong on hidden ones), 6 JSON and CSV tasks | 0 of 12 | Python 3 of 12 (same round, 2026-10-19), TypeScript 23 of 30 | 2026-10-17 |
