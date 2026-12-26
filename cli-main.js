@@ -20,6 +20,7 @@ import { VowError, formatDiag, nodeLoc } from './lang/diagnostics.js';
 import { loadProgram, nodeHost } from './lang/modules.js';
 import { runTests, formatResult, summary } from './lang/testing.js';
 import { probe, formatProbe } from './lang/probe.js';
+import { tryPromises, formatPromises } from './lang/promises.js';
 
 const argv = process.argv.slice(2);
 const USAGE = [
@@ -336,7 +337,13 @@ try {
   const loaded = loadProgram(src, resolvePath(file), await nodeHost());
   src = loaded.src;
   const ast = loaded.ast;
-  const { proved, effects } = check(src, ast);
+  const { proved, effects, promises, shapes } = check(src, ast);
+  // --check and test: try inputs against every promise the prover could not settle
+  const promiseLines = async () => {
+    const r = await tryPromises(src, ast, { promises, shapes });
+    if (r.broken) throw r.broken;
+    return formatPromises(src, r);
+  };
   if (policy.on) {
     // Refuse before running a single statement if the program can reach anything not granted.
     const readOnly = policy.read !== undefined && !policy.caps.has('fs');
@@ -359,8 +366,10 @@ try {
     }
   }
   if (checkOnly) {
+    const promiseText = await promiseLines();
     const nmod = ast.modules ? ast.modules.length - 1 : 0;
     console.log(`✓ ${file}${nmod ? ` and ${nmod} imported module${nmod === 1 ? '' : 's'}` : ''} type-check${nmod ? '' : 's'}${proved > 0 ? ` (${proved} contract obligation${proved === 1 ? '' : 's'} proven safe statically)` : ''}`);
+    if (promiseText) console.log(promiseText);
     // Nudge toward tests: agents read tool output far more reliably than the guide.
     if (!ast.stmts.some(st => st.t === 'Test')) {
       console.log(`  No tests yet, so this program is not finished: a spec's own checker rarely includes bad input, and nothing has tried any here. Add a \`test "name" { expectEq(run(${effects.has('fs') ? '["data.csv"], "", {"data.csv": "file text\\n"}' : '["arg"], ""'}), "expected output\\n") }\` block for each example and each error line in your spec, then run: vow test ${file} (it also reruns the program on corrupted copies of that input)`);
@@ -390,6 +399,10 @@ try {
     const results = await runTests(tests, { src, filter: testFilter, onResult: (r) => printLine(formatResult(r)) });
     const s = summary(results, { total: tests.length, filter: testFilter, file });
     printLine(s.line);
+    if (testFilter == null) {
+      const promiseText = await promiseLines(); // a broken promise ends here with exit 1
+      if (promiseText) printLine(promiseText);
+    }
     // the probe only means something once every test passes, and only on the whole suite
     if (s.code === 0 && !noProbe && testFilter == null) {
       const p = formatProbe(await probe(file, runRecorder.inputs, effects));

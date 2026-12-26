@@ -628,6 +628,10 @@ export function parse(src, opts = {}) {
     }
     if (atPunct('-')) {
       const tok = next();
+      // i-- at the end of a line would read on as i - (-(the next line))
+      const op = tokens[p - 2], name = tokens[p - 3];
+      if (op?.type === 'punct' && op.value === '-' && op.end === tok.start && name?.type === 'ident' && name.end === op.start
+        && (peek().line !== tok.line || ['newline', 'eof'].includes(peek().type) || atPunct('}'))) step('-', name, op);
       const operand = parseUnary();
       return { t: 'Unary', op: '-', operand, pos: tok, start: tok.start, end: operand.end };
     }
@@ -648,6 +652,7 @@ export function parse(src, opts = {}) {
           }
         }
         const close = expectPunct(')', 'close the argument list.');
+        if (e.t === 'Field') methodCall(e, args);
         if (e.t !== 'Ident') fail(open, 'only named functions can be called',
           'Vow calls functions through a name: a top-level fn, a parameter, or a variable.',
           'assign the function to a variable first: let f = x => x + 1, then call f(x).');
@@ -812,10 +817,55 @@ export function parse(src, opts = {}) {
     if (tok.type === 'kw') fail(tok, `'${tok.value}' can't be used as a value here`,
       `'${tok.value}' is a Vow keyword.`,
       tok.value === 'fn' ? 'declare functions at the top level, then call them by name.' : 'check the statement structure.');
+    stepOperator(tok);
     fail(tok, `expected a value but found ${describe(tok)}`,
       'A value is a number, string, true/false, a name, a list [..], a map {..}, a call, or (expr).',
       'check for a missing value or an extra operator right before this.');
   }
 
+  // `s.upper()`, `xs.push(2)`: a habit from languages with methods. Vow has only fns, so say which.
+  function methodCall(e, args) {
+    const text = (n) => { const s = src.slice(n.start - (opts.base ?? 0), n.end - (opts.base ?? 0)).replace(/\s+/g, ' ').trim(); return s.length > 48 ? s.slice(0, 45) + '...' : s; };
+    const self = text(e.target), rest = args.map(text);
+    const known = METHOD_NAMES[e.name] ?? e.name;
+    if (fnNames.has(known) || BUILTIN_NAMES.includes(known)) {
+      // Python writes sep.join(list); Vow and JavaScript put the list first
+      const swap = known === 'join' && e.target.t === 'Str' && rest.length === 1;
+      fail(e.nameTok, `Vow has no methods: '${e.name}' can't be called with a dot`,
+        'A dot only reads a struct field. Everything you call is a plain fn that takes the value as its first argument.',
+        `write ${known}(${(swap ? [rest[0], self] : [self, ...rest]).join(', ')})`);
+    }
+    fail(e.nameTok, `Vow has no methods: '${e.name}' can't be called with a dot`,
+      'A dot only reads a struct field. Everything you call is a plain fn that takes the value as its first argument.',
+      `write a fn and call it as ${e.name}(${[self, ...rest].join(', ')}). If '${e.name}' is a field that holds a fn, take it out first: let f = ${self}.${e.name}, then call f(${rest.join(', ')}).`);
+  }
+
+  // i++  ++i  i--  i += 1: named for what they are, with the line to write instead
+  function stepOperator(tok) {
+    const pun = (t, ...vs) => t && t.type === 'punct' && vs.includes(t.value);
+    const at = tokens.indexOf(tok), op = tokens[at - 1], name = tokens[at - 2];
+    const touching = (a, b) => a && b && a.end === b.start;
+    const math = ['+', '-', '*', '/', '%'];
+    if (pun(tok, '=') && pun(op, ...math) && touching(op, tok)) {
+      const n = name?.type === 'ident' && !pun(tokens[at - 3], '.') ? name.value : null;
+      fail(op, `Vow has no ${op.value}=`, 'An assignment names the variable and gives its whole new value.',
+        n ? `write ${n} = ${n} ${op.value} ...` : `write the target again on the right: target = target ${op.value} ...`);
+    }
+    if (pun(tok, '+') && pun(op, '+') && touching(op, tok)) step('+', name, op);
+    if (pun(tok, '+') && pun(tokens[at + 1], '+') && touching(tok, tokens[at + 1])) step('+', tokens[at + 2], tok);
+  }
+  function step(op, name, tok) {
+    const n = name?.type === 'ident' ? name.value : 'i';
+    fail(tok, `Vow has no ${op}${op}`, 'An assignment names the variable and gives its whole new value.', `write ${n} = ${n} ${op} 1`);
+  }
+
   return parseProgram();
 }
+
+// what other languages call it -> the Vow builtin that takes the value first
+const METHOD_NAMES = {
+  toUpperCase: 'upper', to_upper: 'upper', toLowerCase: 'lower', to_lower: 'lower', strip: 'trim',
+  append: 'push', length: 'len', size: 'len', toString: 'str', to_string: 'str', includes: 'contains',
+  startswith: 'startsWith', starts_with: 'startsWith', endswith: 'endsWith', ends_with: 'endsWith',
+  reversed: 'reverse', padStart: 'padLeft', padEnd: 'padRight', substring: 'slice', some: 'any', every: 'all',
+};

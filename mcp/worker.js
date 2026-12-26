@@ -10,6 +10,7 @@ import { createRun, runRecorder } from '../lang/interp.js';
 import { VowError, formatDiag } from '../lang/diagnostics.js';
 import { runTests, formatReport } from '../lang/testing.js';
 import { probe, formatProbe } from '../lang/probe.js';
+import { tryPromises, formatPromises } from '../lang/promises.js';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -23,7 +24,12 @@ try {
   const loaded = await loadCode(code, path);
   src = loaded.src;
   const ast = loaded.ast;
-  const { effects } = check(src, ast);
+  const { effects, promises, shapes } = check(src, ast);
+  const promiseLines = async () => {
+    const r = await tryPromises(src, ast, { promises, shapes });
+    if (r.broken) throw r.broken;
+    return formatPromises(src, r);
+  };
   const { gen, tests } = createRun(src, ast, {
     seed,
     out: (line) => { if (out.length < MAX_OUT) out.push(line); },
@@ -37,10 +43,16 @@ try {
       readLine: () => sandboxed('readLine'), readAll: () => sandboxed('readAll'),
     },
   });
-  if (mode === 'test') {
+  if (mode === 'promises') {
+    parentPort.postMessage({ ok: true, output: '', report: await promiseLines() });
+  } else if (mode === 'test') {
     runRecorder.inputs = [];
     const results = await runTests(tests, { src, filter });
     let { text, code: exit } = formatReport(results, { total: tests.length, filter });
+    if (!filter) {
+      try { const lines = await promiseLines(); if (lines) text += '\n' + lines; }
+      catch (e) { if (!(e instanceof VowError)) throw e; text += '\n' + formatDiag(src, e.diag); exit = 1; }
+    }
     // the bad-input probe (lang/probe.js) reruns the program as a process, so it needs a file:
     // a sibling of `path` when given (imports resolve from there), else a temp file
     if (exit === 0 && !filter) {

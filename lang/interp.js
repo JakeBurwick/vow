@@ -1269,6 +1269,7 @@ export function createRun(src, ast, opts = {}) {
       ensEnv.declare('result', result);
       for (const cond of decl.ensures) {
         if (!(yield* evalExpr(cond, ensEnv))) {
+          st.broken = { fn: decl, cond, result: display(result, 1), outer: st.stack.length === 1 }; // for lang/promises.js
           trap(cond, 'ContractViolation', `fn ${decl.name} broke its own promise`,
             `fn ${decl.name} declares:  ensures ${src.slice(cond.start, cond.end)}\nbut it returned:  result = ${display(result, 1)}  (called with ${argList()}).\nThe bug is INSIDE fn ${decl.name}; its output doesn't satisfy its own guarantee.`,
             `fix the body of fn ${decl.name} so the returned value always satisfies the ensures condition.`);
@@ -1325,5 +1326,6 @@ export function createRun(src, ast, opts = {}) {
   const tests = ast.stmts.filter(s => s.t === 'Test').map(t => ({ name: t.name, node: t, run: () => drive(testBody(t)) }));
 
   // builtins: exposed so the compiled backend (lang/runtime.js) reuses the exact same table
-  return { gen: program(), state: st, builtins, tests };
+  // ready + invoke: call one fn on its own, without running the program (lang/promises.js)
+  return { gen: program(), state: st, builtins, tests, ready: fresh, invoke: hostCtx.invoke };
 }

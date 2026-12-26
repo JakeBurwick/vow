@@ -120,6 +120,26 @@ function unify(a, b) {
   }
 }
 
+// A type as plain data, or null where there is nothing to make a value from (fn, json, and structs
+// nested past a few levels, so self-referential ones end). A type the fn leaves open is read as
+// the simplest one it allows.
+function shapeOf(t, depth = 0) {
+  t = prune(t);
+  if (t.k === 'var') {
+    if (!t.cons || t.cons.k === 'ord') return { k: 'num' };
+    if (t.cons.k === 'len') return { k: 'list', el: { k: 'num' } };
+    return prune(t.cons.key).k === 'str' ? { k: 'map', val: shapeOf(t.cons.el, depth + 1) } : { k: 'list', el: shapeOf(t.cons.el, depth + 1) };
+  }
+  switch (t.k) {
+    case 'num': case 'str': case 'bool': return { k: t.k };
+    case 'list': return { k: 'list', el: shapeOf(t.el, depth + 1) };
+    case 'map': return { k: 'map', val: shapeOf(t.val, depth + 1) };
+    case 'result': return { k: 'result', ok: shapeOf(t.ok, depth + 1), err: shapeOf(t.err, depth + 1) };
+    case 'struct': return depth > 4 ? null : { k: 'struct', name: t.name, fields: [...t.fields].map(([n, f]) => [n, shapeOf(f, depth + 1)]) };
+    default: return null;
+  }
+}
+
 // Free type variables of a type. Structs are opaque (nominal, canonical) —
 // their field vars belong to the global environment, never to one function.
 function ftv(t, acc = new Set()) {
@@ -455,7 +475,11 @@ export function check(src, ast) {
   const effects = checkEffects();
 
   // Pass 4: static contract proofs — refute contracts that can never hold.
-  return { ...prove(src, ast), effects };
+  const proof = prove(src, ast);
+  // parameter types of the fns that make promises, as plain data for lang/promises.js
+  const shapes = new Map();
+  for (const { fn } of proof.promises) shapes.set(fn, fnInfo.get(fn).paramTypes.map(t => shapeOf(t)));
+  return { ...proof, effects, shapes };
 
   function checkEffects() {
     const BUILTIN_EFFECTS = new Map([
@@ -1158,6 +1182,7 @@ export function check(src, ast) {
     if (pt.k === 'map') fix = `maps are indexed with brackets: ${snippet(e.target)}["${e.name}"]`;
     if (pt.k === 'result') fix = `unpack the Result first: match ${snippet(e.target)} { ok(v) => v.${e.name} ... }`;
     if (pt.k === 'list') fix = `index the list first: ${snippet(e.target)}[0].${e.name}`;
+    if (['length', 'len', 'size', 'count'].includes(e.name) && ['str', 'list', 'map'].includes(pt.k)) fix = pt.k === 'map' ? `write len(keys(${snippet(e.target)}))` : `write len(${snippet(e.target)})`;
     diag(e.nameTok, `'.${e.name}' reads a struct field, but this is a ${tn(targetT)}`, '', fix);
   }
 

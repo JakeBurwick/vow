@@ -162,6 +162,8 @@ fn withdraw(bal, amt)
 ```
 Contracts are checked at runtime with blame (caller vs callee). If the checker can *prove* a call always breaks an `expects` (e.g. constant arguments), it refuses to compile with a `ContractError` — fix the call site or the contract.
 
+`vow --check` and `vow test` also call each fn that has an `ensures` with many small inputs its `expects` allows, without running the program. An input that breaks the promise is an error that shows it (`with bal = 0, amt = 1 it returns -1`): fix the body, or tighten `expects` if the fn must never be called that way. The other promises are listed as proven, held on every input tried (NOT proven), or not tried (the fn reads files, stdin, the clock or a top-level variable).
+
 ## Builtins
 Use these instead of hand-rolled loops, decoders and parsers; every family below has its own heading. Your own `fn map(...)`, `let count = ...`, `fn log(...)`, `let json = ...` still work: a fn, `let`, param, loop variable or lambda you define with a builtin's name shadows the builtin within its scope (and only there: a `let text = ...` inside one fn leaves `text(...)` usable everywhere else). Every builtin is listed in the sections below; there are no hidden ones.
 

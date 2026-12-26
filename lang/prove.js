@@ -99,6 +99,7 @@ const CMP_OPS = ['<', '<=', '>', '>=', '==', '!='];
 
 export function prove(src, ast) {
   let proved = 0;
+  const kept = new Map(); // ensures condition -> how many returns provably keep it
   let silent = 0;
   let inMod = false;
   const fns = new Map();
@@ -382,7 +383,7 @@ export function prove(src, ast) {
             if (r === false) report(s.value ?? s, `fn ${ctx.fn.name} provably breaks its own ensures`,
               `fn ${ctx.fn.name} declares:  ensures ${snippet(cond)}\nbut this return makes result ${v ? describe(v) : 'nothing (unit)'}, so the promise is false before the program even runs. The bug is INSIDE fn ${ctx.fn.name}.`,
               'return a value that satisfies the ensures clause, or fix the clause if the promise itself is wrong.');
-            if (r === true && !silent) proved++;
+            if (r === true && !silent) { proved++; kept.set(cond, (kept.get(cond) ?? 0) + 1); }
           }
         }
         return;
@@ -455,5 +456,21 @@ export function prove(src, ast) {
       walkStmt(s, topEnv, { fn: null });
     }
   }
-  return { proved };
+  // Each promise, and whether every way out of its fn provably keeps it. A `?` leaves with an err
+  // the walk above never sees, and a body can end without a return, so both mean "not proven".
+  const promises = [];
+  for (const s of ast.stmts) {
+    if (s.t !== 'Fn' || !s.ensures.length) continue;
+    let returns = 0, tries = 0;
+    (function count(n) {
+      if (n == null || typeof n !== 'object') return;
+      if (Array.isArray(n)) { n.forEach(count); return; }
+      if (n.t === 'Lambda' || n.t === 'Fn') return;
+      if (n.t === 'Return') returns++;
+      if (n.t === 'Try') tries++;
+      for (const k of Object.keys(n)) if (k !== 'mod' && k !== 'pos') count(n[k]);
+    })(s.body);
+    for (const cond of s.ensures) promises.push({ fn: s, cond, proven: tries === 0 && returns > 0 && kept.get(cond) === returns });
+  }
+  return { proved, promises };
 }

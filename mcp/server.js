@@ -86,10 +86,17 @@ async function toolCheck({ code, path }) {
   try {
     const loaded = await loadCode(code, path);
     src = loaded.src;
-    const { proved } = check(src, loaded.ast);
+    const { proved, promises } = check(src, loaded.ast);
+    // in the worker, which can be stopped: trying promises calls the program's fns
+    let tried = '';
+    if (promises.length) {
+      const r = await toolRun({ code, path }, 'promises');
+      if (r.isError) return r;
+      tried = r.content[0].text && '\n' + r.content[0].text;
+    }
     const nudge = loaded.ast.stmts.some(st => st.t === 'Test') ? ''
       : '\nNo tests yet: add a `test "name" { expectEq(run(["arg"], ""), "expected output\\n") }` block for each example and each error line in your spec, then call vow_test.';
-    return text(`ok: type-checks${proved ? ` (${proved} contract obligation${proved === 1 ? '' : 's'} proven safe statically)` : ''}${nudge}`);
+    return text(`ok: type-checks${proved ? ` (${proved} contract obligation${proved === 1 ? '' : 's'} proven safe statically)` : ''}${tried}${nudge}`);
   } catch (e) {
     if (e instanceof VowError) return text(formatDiag(src, e.diag), true);
     return text(`internal error: ${e.message}`, true);
