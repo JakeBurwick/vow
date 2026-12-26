@@ -363,7 +363,7 @@ try {
     console.log(`✓ ${file}${nmod ? ` and ${nmod} imported module${nmod === 1 ? '' : 's'}` : ''} type-check${nmod ? '' : 's'}${proved > 0 ? ` (${proved} contract obligation${proved === 1 ? '' : 's'} proven safe statically)` : ''}`);
     // Nudge toward tests: agents read tool output far more reliably than the guide.
     if (!ast.stmts.some(st => st.t === 'Test')) {
-      console.log(`  No tests yet: add a \`test "name" { expectEq(run(${effects.has('fs') ? '["data.csv"], "", {"data.csv": "file text\\n"}' : '["arg"], ""'}), "expected output\\n") }\` block for each example and each error line in your spec, then run: vow test ${file}`);
+      console.log(`  No tests yet, so this program is not finished: a spec's own checker rarely includes bad input, and nothing has tried any here. Add a \`test "name" { expectEq(run(${effects.has('fs') ? '["data.csv"], "", {"data.csv": "file text\\n"}' : '["arg"], ""'}), "expected output\\n") }\` block for each example and each error line in your spec, then run: vow test ${file} (it also reruns the program on corrupted copies of that input)`);
     }
     process.exit(0);
   }

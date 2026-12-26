@@ -1,0 +1,127 @@
+// Fun run: places, times and pace per race, fastest legs, who stopped where, distance per club.
+// Stops with an error on anything it cannot trust.
+struct Point { id, metres }
+struct Race { id, start, metres, entered, points }
+struct Runner { bib, race, name, club, legs, last, covered }
+
+fn load(path) uses fs {
+  let t = readFile(path)?
+  if contains(t, "\u{FFFD}") { return err("${path}: damaged characters") }
+  return ok(t)
+}
+
+fn text(j, key) {
+  let s = jsonStr(field(j, key))?
+  if s == "" { return err("missing ${key}") }
+  return ok(s)
+}
+
+fn whole(j, key, low) {
+  let n = jsonNum(field(j, key))?
+  if not isInt(n) or n < low { return err("bad ${key} ${n}") }
+  return ok(n)
+}
+
+fn array(j, key) {
+  let v = field(j, key)
+  if jsonType(v) != "array" or len(jsonList(v)) == 0 { return err("missing list ${key}") }
+  return ok(jsonList(v))
+}
+
+fn seconds(s) {
+  if not matches(s, `^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$`) { return err("bad time ${s}") }
+  return ok(int(slice(s, 0, 2))? * 3600 + int(slice(s, 3, 5))? * 60 + int(slice(s, 6, 8))?)
+}
+
+fn two(n) { return padLeft(str(n), 2, "0") }
+
+fn readRaces(doc) {
+  let races = {}
+  for r in array(doc, "races")? {
+    let id = text(r, "race")?
+    if has(races, id) { return err("race ${id} is listed twice") }
+    let points = []
+    for p in array(r, "points")? { push(points, Point { id: text(p, "point")?, metres: whole(p, "metres", 1)? }) }
+    if len(uniq(map(points, p => p.id))) != len(points) { return err("race ${id} has a point twice") }
+    let metres = whole(r, "metres", 1)?
+    if sum(map(points, p => p.metres)) != metres { return err("race ${id}: the points do not add up to ${metres} metres") }
+    races[id] = Race { id: id, start: seconds(text(r, "start")?)?, metres: metres, entered: whole(r, "entered", 0)?, points: points }
+  }
+  return ok(races)
+}
+
+fn readRunners(rows, races) {
+  if len(rows) == 0 or rows[0] != ["bib", "race", "name", "club"] { return err("unexpected header in the runners file") }
+  let runners = {}
+  for f in slice(rows, 1, len(rows)) {
+    if len(f) != 4 or any(f, x => trim(x) == "" or matches(x, `^#(N/A|[A-Z0-9/]+[!?])$`)) { return err("cannot read the runner ${join(f, ",")}") }
+    if not matches(f[0], `^[1-9][0-9]*$`) { return err("bad bib ${f[0]}") }
+    if has(runners, f[0]) { return err("bib ${f[0]} is listed twice") }
+    if not has(races, f[1]) { return err("bib ${f[0]}: race ${f[1]} is missing from the course file") }
+    runners[f[0]] = Runner { bib: int(f[0])?, race: f[1], name: f[2], club: f[3], legs: [], last: races[f[1]].start, covered: 0 }
+  }
+  for r in values(races) {
+    let n = count(values(runners), x => x.race == r.id)
+    if n != r.entered { return err("race ${r.id}: expected ${r.entered} runners, found ${n}") }
+  }
+  return ok(runners)
+}
+
+fn report(paths) uses fs {
+  if len(paths) != 3 { return err("expected three files: course, runners, reads") }
+  let races = readRaces(parseJson(load(paths[0])?)?)?
+  let runners = readRunners(parseCsv(load(paths[1])?)?, races)?
+  let log = lines(load(paths[2])?)
+  let reads = len(log) - 1
+  if reads < 0 or log[reads] != "end ${reads}" { return err("expected the last line to be: end ${reads}") }
+  let prev = 0
+  for line in slice(log, 0, reads) {
+    let f = split(line, " ")
+    if len(f) != 3 { return err("cannot read the line ${line}") }
+    let t = seconds(f[0])?
+    if t < prev { return err("${line}: bad order, the line before it is later") }
+    prev = t
+    if not has(runners, f[1]) { return err("${line}: this bib is missing from the runners file") }
+    let x = runners[f[1]]
+    let points = races[x.race].points
+    let k = len(x.legs)
+    if k == len(points) or points[k].id != f[2] { return err("${line}: unexpected point for this runner") }
+    let leg = t - x.last
+    if leg <= 0 or points[k].metres > 12 * leg { return err("${line}: cannot run ${points[k].metres} metres in ${leg} seconds") }
+    push(x.legs, leg)
+    x.last = t
+    x.covered = x.covered + points[k].metres
+    runners[f[1]] = x
+  }
+
+  let all = values(runners)
+  let head = []
+  let out = []
+  for r in values(races) {
+    let own = filter(all, x => x.race == r.id)
+    let done = sortBy(sortBy(filter(own, x => len(x.legs) == len(r.points)), x => x.bib), x => x.last)
+    push(head, "race ${r.id} ${len(own)} entered ${count(own, x => len(x.legs) > 0)} started ${len(done)} finished")
+    for x in done {
+      let t = x.last - r.start
+      let pace = floor(t * 1000 / r.metres)
+      let clock = "${floor(t / 3600)}:${two(floor(t / 60) % 60)}:${two(t % 60)}"
+      push(out, "${r.id} ${1 + count(done, o => o.last < x.last)} ${x.name} (${x.club}) ${clock} ${floor(pace / 60)}:${two(pace % 60)}/km")
+    }
+    for k in range(0, len(r.points)) {
+      let ran = sortBy(sortBy(filter(own, x => len(x.legs) > k), x => x.bib), x => x.legs[k])
+      push(out, "leg ${r.id} ${r.points[k].id} " + if len(ran) > 0 { "${ran[0].bib} ${ran[0].legs[k]}" } else { "none" })
+    }
+  }
+  let stopped = filter(all, x => len(x.legs) > 0 and len(x.legs) < len(races[x.race].points))
+  for x in stopped { push(out, "stopped ${x.bib} ${x.name} at ${races[x.race].points[len(x.legs) - 1].id}") }
+  if len(stopped) == 0 { push(out, "stopped none") }
+  for club in sort(uniq(map(all, x => x.club))) {
+    let own = filter(all, x => x.club == club)
+    push(out, "club ${club} ${len(own)} entered ${sum(map(own, x => x.covered))} metres")
+  }
+  push(out, "reads ${reads}")
+  for line in out { push(head, line) }
+  return ok(head)
+}
+
+for line in report(args())? { print(line) }

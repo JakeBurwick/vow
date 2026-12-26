@@ -8,6 +8,7 @@ import { formatDiag, VowError } from './lang/diagnostics.js';
 import { EXAMPLES } from './examples.js';
 import { loadProgram, nodeHost } from './lang/modules.js';
 import { readFileSync, existsSync } from 'node:fs';
+import { ruleCorruptions } from './lang/probe-rules.js';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -1118,6 +1119,12 @@ for (const [dir, needles] of moduleDiagTests) {
   const fileLoud = prog('probe-file-loud', sumBody.replace('ADD', 'num(f[1])?'));
   const fileNoRun = prog('probe-file-norun', 'print(readFile("s.csv")?)\ntest "t" { expect(1 == 1) }\n');
   const fileArg = prog('probe-file-arg', 'print("x")\ntest "t" { expectEq(run([], "", {"a": 1}), "x\\n") }\n');
+  // the rules the data follows (lang/probe-rules.js)
+  const rulesOf = (files) => ruleCorruptions(Object.entries(files).map(([label, text]) => ({ label, text })));
+  const crew = { crew: '{"crew":[{"name":"Ann","rate":20},{"name":"Bo","rate":25}]}', shifts: 'id,name,day,early,late,all\nS1,Ann,2026-03-01,2,3,5\nS2,Bo,2026-03-02,4,1,5\nS3,Ann,2026-03-03,1,1,2\n' };
+  const gate = 'mon arrives ann\nmon arrives bo\ntue leaves ann\nwed leaves bo\n';
+  const has = (rs, part, text) => rs.some(c => c.what.includes(part) && c.text.includes(text));
+  const ruleFile = prog('probe-rule', 'let rate = {}\nfor r in lines(readFile("r.csv")?) {\n  let f = split(r, ",")\n  if len(f) != 2 or f[0] == "" { exit(1) }\n  if f[0] != "name" { rate[f[0]] = num(f[1])? }\n}\nfor r in lines(readFile("h.csv")?) {\n  let f = split(r, ",")\n  if len(f) != 2 or f[0] == "" { exit(1) }\n  if f[0] != "name" { print("${f[0]} ${num(f[1])? * orZero(get(rate, f[0]))}") }\n}\nfn orZero(r) {\n  return match r {\n    ok(n) => n\n    err(_) => 0\n  }\n}\ntest "t" { expectEq(run([], "", {"r.csv": "name,rate\\nann,20\\nbo,25\\n", "h.csv": "name,hours\\nann,2\\nbo,3\\n"}), "ann 40\\nbo 75\\n") }\n');
   const diskFile = join(dirname(fileSilent), 'disk.csv');
   writeFileSync(diskFile, 'id,qty\nA,2\n');
   const fileDisk = prog('probe-file-disk', `let total = 0\nfor r in lines(readFile(${JSON.stringify(diskFile)})?) {\n  let f = split(r, ",")\n  if f[0] != "id" {\n    match num(f[1]) {\n      ok(n) => { total = total + n }\n      err(_) => {}\n    }\n  }\n}\nprint("total \${total}")\ntest "disk" { expectEq(run([], ""), "total 2\\n") }\n`);
@@ -1159,6 +1166,15 @@ for (const [dir, needles] of moduleDiagTests) {
     ['exit(1) on --interp', cli(['--interp', exitF, '12a']), r => r.status === 1 && r.stdout === 'error: bad qty 12a\n'],
     ['exit(0) ends early with status 0', cli([exitF, '500']), r => r.status === 0 && r.stdout === 'qty 500\n'],
     ['no exit: normal end, status 0', cli([exitF, '5']), r => r.status === 0 && r.stdout === 'qty 5\nsmall\n'],
+    ['probe rules: a name the other file does not have', rulesOf(crew), rs => has(rs, 'name is "Annx", which is not in crew', 'S1,Annx,')],
+    ['probe rules: one id on two rows that disagree', rulesOf(crew), rs => has(rs, 'a second "S1" on the last line', 'S1,Ann,2026-03-01,3,3,5\n') && has(rs, 'a second "Ann" at the end of crew', '{"name":"Ann","rate":21}]')],
+    ['probe rules: a negative number, a sum that no longer adds up', rulesOf(crew), rs => has(rs, 'below zero', 'S1,Ann,2026-03-01,-2,3,5') && has(rs, 'all = early + late everywhere else', '2026-03-01,2,3,6')],
+    ['probe rules: a negative number is normal in a column that has one', rulesOf({ t: 'city,low\na,-2\nb,3\n' }), rs => !has(rs, 'below zero', '')],
+    ['probe rules: a log step missing, or twice in a row', rulesOf({ g: gate }), rs => has(rs, 'no "arrives" before it', 'mon arrives bo\ntue leaves ann\n') && has(rs, '"arrives" twice in a row', 'tue arrives ann')],
+    ['probe rules: a web log has no such steps', rulesOf({ g: 'GET /a 200\nGET /b 200\nPOST /a 200\nGET /b 500\n' }), rs => !has(rs, 'before it', '') && !has(rs, 'twice in a row', '')],
+    ['probe rules: a name in several lists of one file is no key', rulesOf({ o: '{"o":[{"n":"x","items":[{"p":"tea","q":1}]},{"n":"y","items":[{"p":"milk","q":2}]}]}', p: 'p,price\ntea,3\nmilk,4\n' }), rs => !has(rs, 'a second "tea" at', '') && has(rs, 'a second "tea" on the last line', 'tea,4')],
+    ['probe rules: a date outside its period, a value two files disagree on', rulesOf({ trips: 'trip,from,to,unit\nT1,2026-03-01,2026-03-05,km\nT2,2026-04-01,2026-04-03,mi\n', legs: 'trip,on,unit\nT1,2026-03-02,km\nT2,2026-04-02,mi\n' }), rs => has(rs, '40 days after the to of "T1"', 'T1,2026-04-14') && has(rs, 'unit is mi', 'T1,2026-03-02,mi')],
+    ['probe: a program that prices an unknown name at 0 is flagged', cli(['test', ruleFile]), r => r.status === 1 && r.stdout.includes('"annx", which is not in file "r.csv"')],
     ['exit inside run(...) ends only that run', cli(['test', exitF]), r => r.status === 0 && r.stdout === '✓ bad qty\n✓ big\n2 tests, 2 passed\nprobe: 1 corrupted copy of the test input, no silent answers ✓\n'],
     ['top-level ? on err: error on stderr, exit 1, output before it kept (compiled)', cli([topF, '12a']), r => r.status === 1 && r.stdout === 'start\n' && r.stderr === 'error: "12a" is not a number\n'],
     ['top-level ? on err on --interp', cli(['--interp', topF, '12a']), r => r.status === 1 && r.stdout === 'start\n' && r.stderr === 'error: "12a" is not a number\n'],

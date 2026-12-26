@@ -541,3 +541,35 @@ Fresh set bad10 (travel-claims: 3 CSV files; bakery-batches: JSON and 2 CSV file
 - **5 of the 24 Vow programs have no test block, so the probe never ran on them.** They caught 21/60 (35%), the same as plain Python. The ticket's own checker said PASS and the agents stopped there. One more program was left with the probe failing (4/12).
 - **A clean probe is not enough either.** The 18 programs that pass the probe caught 166/216 (77%). What they miss is mostly what the probe does not try: two files that disagree, the same id twice with different values, two stays at one berth. These groups were formed after the runs, so they are a description, not a controlled comparison.
 - Likely cause, not tested: the paragraph is on line 310 of a 346-line guide, and in the Python prompt it is the last thing the agent reads. No Haiku row was run with the paragraph in the Vow prompt, nor for Vow without the probe.
+
+**Moving the advice to the top of the guide (Haiku 5.5, 2026-12-24).** `vowtop` is the row above with two changes: the guide opens with "When a program is finished" followed by the probe paragraph, and `--check` says a program without tests is not finished. Same tickets, prompts and scoring, $0.68. The first six runs hung for 20 minutes without writing a file and were rerun.
+
+| condition | all traps | format | logic | two files compared | passed the probe |
+|---|---|---|---|---|---|
+| Vow, advice at the top | 203/288 (70%) | 95/96 | 52/96 | 56/96 | 24/24 |
+| Vow, advice on line 310 | 191/288 (66%) | 88/96 | 48/96 | 55/96 | 18/24 |
+| Python, with the paragraph | 263/288 (91%) | 90/96 | 86/96 | 87/96 | no probe |
+| Python | 102/288 (35%) | 68/96 | 2/96 | 32/96 | no probe |
+
+- **It fixed the missing tests** (24 of 24 programs now pass the probe, 18 before; Fisher p = 0.02) **and did not clearly raise the score** (p = 0.56). Vow is still below Python with the paragraph (p = 0.001). The guess above, that the position of the advice explains the gap, is not supported.
+- All 24 programs end on "no silent answers", with 85 of 288 traps still silent, 84 of them logic or cross-file. A likely reading, not tested: agents fix what the probe lists and stop when it is satisfied, while a Python agent with no probe to run has to think of the checks itself.
+
+### The probe learns the data's own rules (2026-12-25)
+
+The misses above were logic and cross-file traps, which the probe hardly tried. It now looks for rules the test input follows and breaks them one at a time (`lang/probe-rules.js`): a name no other file has, one id on two rows that disagree, a negative number in a column with none, a sum or product that no longer holds, two files that give one thing different values, a date outside its period, a log step missing or repeated. A pass now also says what the probe cannot know and asks the agent to look for it.
+
+Fresh set bad11 (fun-run: JSON, CSV and a text log; flock-book: CSV and a text log; club-books: JSON and 2 CSV files), written by a separate agent that was not told what was changing. The new probe was committed (b319d52) before the tickets were finished, and its author did not see the traps until the runs were scored. Its author did know the traps of bad10. Claude Haiku 5.5, 24 programs per row, $2.12 in all. No program shares more than 6% of its lines with a reference.
+
+| condition | traps loud | format | logic | two files compared | programs loud on every trap | happy (hidden) |
+|---|---|---|---|---|---|---|
+| **Python, with the new probe paragraph in its prompt** | **264/288 (92%)** | 80/96 | 96/96 | 88/96 | **16/24** | 140/144 |
+| Vow, new probe and guide text | 239/288 (83%) | 75/96 | 85/96 | 79/96 | 14/24 | 144/144 |
+| Vow, probe before this change | 181/288 (63%) | 63/96 | 63/96 | 55/96 | 0/24 | 144/144 |
+
+- **The new probe and its text raise Vow from 63% to 83%** (p = 0.016, shuffling whole programs within each task). This run does not separate the probe from the text.
+- **Python with the same text is still ahead**, 92% to 83% (p = 0.048, borderline). It cost $0.42 against $0.89.
+- **The gap comes from three Vow programs, all on fun-run, that caught 4 of 36.** Two have no tests. One was left with 15 probe warnings. All three agents wrote in their reply that `vow test` was not passed and stopped because the ticket's checker said PASS. The other 21 programs pass the probe and caught 235/252 (93%). They were picked out after the runs, so this is a description, not a fair comparison with Python's 92%.
+- Three fun-run traps were missed by all 16 programs in the first two rows: a spreadsheet error value as a club name, a letter destroyed by a wrong encoding, and a runner covering 4,100 metres in 75 seconds.
+- Three Python programs refused valid input (4 checks of 144), no Vow program did. That is not a clear difference (p = 0.20).
+- The Python text is in the prompt and the Vow text is in the guide, so the two rows still differ in where the advice sits.
+- False alarms: on 30 correct reference programs from earlier sets the new rules flag three, each accepting one id twice with different values. On the three bad11 references they flag nothing; the older part of the probe flags one (a bank statement with only its header).

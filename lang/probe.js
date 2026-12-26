@@ -20,10 +20,12 @@
 
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { ruleCorruptions } from './probe-rules.js';
 
 const CLI = fileURLToPath(new URL('../cli.js', import.meta.url));
 const LOUD = /error|invalid|bad|malformed|missing|cannot|can't|failed|expected|unexpected|not a number/i;
 const MAX_CORRUPTIONS = 60;
+const MAX_RULES = 40; // on top of those: copies that break a rule the data follows (probe-rules.js)
 const CONCURRENCY = 6;
 const TIMEOUT_MS = 8000;
 
@@ -230,6 +232,10 @@ function corruptionsOf(inp) {
     }
     for (const c of cs) out.push({ what: `${s.label}: ${c.what}`, input: s.set(c.text), slot: s.label, reorder: !!c.reorder, lost: !!c.lost });
   }
+  const texts = slots.filter(s => s.v.trim());
+  for (const c of ruleCorruptions(texts.map(s => ({ label: s.label, text: s.v })))) {
+    out.push({ what: `${c.label}: ${c.what}`, input: texts.find(s => s.label === c.label).set(c.text), slot: c.label, rule: true, twin: c.twin });
+  }
   return out;
 }
 
@@ -316,14 +322,14 @@ export async function probe(file, inputs, effects) {
   });
   const bases = [...byShape.values()];
 
-  const jobs = [];
+  const jobs = [], rules = [];
   const seenInputs = new Set();
   for (const b of bases) {
     for (const c of corruptionsOf(b.inp)) {
       const k = key(c.input);
       if (covered.has(k) || seenInputs.has(k)) continue;
       seenInputs.add(k);
-      jobs.push({ ...c, base: b.run, from: b.inp });
+      (c.rule ? rules : jobs).push({ ...c, base: b.run, from: b.inp });
     }
   }
   // several files can hold more corruptions than the limit: take them in turn, so none is left out
@@ -332,9 +338,9 @@ export async function probe(file, inputs, effects) {
     for (const j of jobs) { const n = nth.get(j.slot) ?? 0; nth.set(j.slot, n + 1); j.turn = n; }
     jobs.sort((a, b) => a.turn - b.turn);
   }
-  const chosen = jobs.slice(0, MAX_CORRUPTIONS);
+  const chosen = [...rules.slice(0, MAX_RULES), ...jobs.slice(0, MAX_CORRUPTIONS)];
   const runs = await pool(chosen, CONCURRENCY, (j) => runOnce(file, j.input));
-  const silent = [];
+  const silent = [], twins = new Set();
   chosen.forEach((j, i) => {
     const r = runs[i];
     if (loud(r, j.base)) return;
@@ -342,6 +348,8 @@ export async function probe(file, inputs, effects) {
     // swapped lines that only reorder the output: the program treats each line on its own
     if (j.reorder && sameLines(r.stdout, j.base.stdout)) return;
     if (j.lost && !lostAnswer(j.base, r, j.from)) return;
+    if (j.twin && twins.has(j.twin)) return;
+    twins.add(j.twin);
     silent.push({ what: j.what, input: j.input, output: r.stdout });
   });
   // the other way round: valid input written differently must get the same answer. Only one
@@ -358,7 +366,8 @@ export async function probe(file, inputs, effects) {
     if (failed(r) || r.stdout !== b.run.stdout) refused.push({ what: t.endsWith('\n') ? `${label} without the line break after its last line` : `${label} with a line break after its last line`, input: alt, output: r.stdout + r.stderr, base: b.run.stdout });
     }
   }
-  return { tried: chosen.length, silent, refused };
+  const data = bases.some(b => [...b.inp.args, b.inp.stdin, ...Object.values(filesOf(b.inp))].some(t => /^\s*[[{]/.test(t) || (/\n.*\S/.test(t) && /\S[ ,\t]+\S/.test(t))));
+  return { tried: chosen.length, silent, refused, data };
 }
 
 // ---------- the report ----------
@@ -368,6 +377,13 @@ const clip = (s, n = 70) => {
   return one.length > n ? one.slice(0, n - 1) + '…' : one;
 };
 const vowStr = (s) => JSON.stringify(s);
+// Printed under a pass when the input is a table, a log or JSON. A pass is easy to read as "bad data is handled". The probe only knows what the data shows.
+const LIMITS = [
+  '  The probe only breaks rules it can see in the test data. It cannot know the rules of the ticket\'s subject.',
+  '  Before you finish, go through each file and each pair of files: which values could be well written and still',
+  '  impossible (two entries that cannot both be true, more used than there is, a step out of order, a limit passed)?',
+  '  Stop with an error for each one.',
+].join('\n');
 // The last line of a failing report. Agents that saw the flags and left them (bad8 d12, d13, d15)
 // stopped because the task's own checker had passed, under a summary reading "1 test, 1 passed".
 const verdict = (n) => [
@@ -385,7 +401,7 @@ export function formatProbe(res) {
     '  Many exports and editors leave the last line without a line break, or add one. Both are the same data:',
     '  split the text into lines and ignore one empty last line, so both give the same answer.']);
   if (ref.length && !res.silent.length) return { text: [...ref, ...verdict(res.refused.length)].join('\n'), code: 1 };
-  if (!res.silent.length) return { text: `probe: ${res.tried} corrupted ${res.tried === 1 ? 'copy' : 'copies'} of the test input, no silent answers ✓`, code: 0 };
+  if (!res.silent.length) return { text: `probe: ${res.tried} corrupted ${res.tried === 1 ? 'copy' : 'copies'} of the test input, no silent answers ✓${res.data ? '\n' + LIMITS : ''}`, code: 0 };
   const n = res.silent.length;
   const lines = [`✗ probe: ${n} of ${res.tried} corrupted copies of the test input still printed a normal answer (exit 0, no error):`];
   for (const s of res.silent.slice(0, 12)) lines.push(`    • ${s.what}\n        printed: ${clip(s.output) || '(nothing)'}`);

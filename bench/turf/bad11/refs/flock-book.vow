@@ -1,0 +1,125 @@
+// Flock book: animals per breed, litters per ewe, daily gain, sales, heaviest animal, waiting times after medicine.
+// Stops with an error on anything it cannot trust. Weights are kept in 100 g, money in cents, dates in days.
+struct Weight { day, n }
+struct Sale { tag, cents, age }
+struct Animal { tag, sex, born, mother, breed, status, now, weights, free, lambs, lambed }
+
+fn load(path) uses fs {
+  let t = readFile(path)?
+  if contains(t, "\u{FFFD}") { return err("${path}: damaged characters") }
+  return ok(t)
+}
+
+fn day(s) {
+  if not matches(s, `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`) { return err("bad date ${s}") }
+  return ok(parseDate(s)? / 86400000)
+}
+
+fn iso(d) { return slice(isoDate(d * 86400000), 0, 10) }
+
+fn scaled(s, pattern) {
+  if not matches(s, pattern) { return err("bad number ${s}") }
+  let n = int(replace(s, ".", ""))?
+  if n == 0 { return err("bad number ${s}") }
+  return ok(n)
+}
+
+fn kg(n) { return fixed(n / 10, 1) }
+
+fn readFlock(rows) {
+  if len(rows) == 0 or rows[0] != ["tag", "sex", "born", "mother", "breed", "status"] { return err("unexpected header in the flock file") }
+  let flock = {}
+  for f in slice(rows, 1, len(rows)) {
+    let line = join(f, ",")
+    if len(f) != 6 or any(f, x => trim(x) == "" or startsWith(x, "#")) { return err("cannot read the flock line ${line}") }
+    if not matches(f[0], `^[0-9]{2}-[0-9]{2,}$`) or has(flock, f[0]) { return err("bad or repeated tag in ${line}") }
+    if not contains(["ewe", "ram"], f[1]) or not contains(["alive", "sold", "dead"], f[5]) { return err("unexpected sex or status in ${line}") }
+    flock[f[0]] = Animal { tag: f[0], sex: f[1], born: day(f[2])?, mother: f[3], breed: f[4], status: f[5], now: "alive", weights: [], free: 0, lambs: [], lambed: [] }
+  }
+  for a in values(flock) {
+    if a.mother == "-" { continue }
+    if not has(flock, a.mother) { return err("${a.tag}: its mother ${a.mother} is missing from the flock file") }
+    let m = flock[a.mother]
+    if m.sex != "ewe" or m.born >= a.born { return err("${a.tag}: ${m.tag} cannot be its mother") }
+    push(m.lambs, a.born)
+    flock[a.mother] = m
+  }
+  for a in values(flock) {
+    let years = map(uniq(a.lambs), d => slice(iso(d), 0, 4))
+    if len(uniq(years)) != len(years) { return err("${a.tag}: cannot have two litters in one year") }
+  }
+  return ok(flock)
+}
+
+fn report(paths) uses fs {
+  if len(paths) != 2 { return err("expected two files: flock, diary") }
+  let flock = readFlock(parseCsv(load(paths[0])?)?)?
+  let sales = []
+  let today = 0
+  let first = true
+  for line in lines(load(paths[1])?) {
+    let f = split(line, " ")
+    if len(f) < 3 or len(f) != (if f[1] == "died" { 3 } else { 4 }) { return err("cannot read the diary line ${line}") }
+    let d = day(f[0])?
+    if not first and d < today { return err("${line}: bad order, the line before it is later") }
+    first = false
+    today = d
+    if not has(flock, f[2]) { return err("${line}: this tag is missing from the flock file") }
+    let a = flock[f[2]]
+    if d < a.born or a.now != "alive" { return err("${line}: unexpected, it was not alive on the farm that day") }
+    if f[1] == "weighed" {
+      if any(a.weights, w => w.day == d) { return err("${line}: unexpected second weight that day") }
+      push(a.weights, Weight { day: d, n: scaled(f[3], `^[0-9]+\.[0-9]$`)? })
+    } else if f[1] == "treated" {
+      a.free = max(a.free, d + scaled(f[3], `^[0-9]{1,4}$`)?)
+    } else if f[1] == "lambed" {
+      let n = scaled(f[3], `^[0-9]+$`)?
+      if count(a.lambs, b => b == d) != n or contains(a.lambed, d) { return err("${line}: expected ${count(a.lambs, b => b == d)} lambs from the flock file") }
+      push(a.lambed, d)
+    } else if f[1] == "sold" {
+      if d < a.free { return err("${line}: it cannot be sold before ${iso(a.free)}") }
+      a.now = "sold"
+      push(sales, Sale { tag: a.tag, cents: scaled(f[3], `^[0-9]+\.[0-9]{2}$`)?, age: d - a.born })
+    } else if f[1] == "died" {
+      a.now = "dead"
+    } else {
+      return err("${line}: unexpected event")
+    }
+    flock[a.tag] = a
+  }
+  let all = values(flock)
+  for a in all {
+    if a.now != a.status { return err("${a.tag}: expected ${a.status}, the diary makes it ${a.now}") }
+    if len(uniq(a.lambs)) != len(a.lambed) { return err("${a.tag}: a litter is missing from the diary") }
+  }
+
+  let out = []
+  let alive = filter(all, a => a.now == "alive")
+  let ewes = count(alive, a => a.sex == "ewe")
+  push(out, "flock ${ewes} ewes ${len(alive) - ewes} rams ${len(sales)} sold ${count(all, a => a.now == "dead")} dead")
+  for breed in sort(uniq(map(all, a => a.breed))) {
+    let own = filter(all, a => a.breed == breed)
+    push(out, "breed ${breed} ${count(own, a => a.now == "alive")} alive ${count(own, a => a.mother != "-")} born here")
+  }
+  for a in all {
+    if len(a.lambs) == 0 { continue }
+    push(out, "ewe ${a.tag} ${len(uniq(a.lambs))} litters ${len(a.lambs)} lambs last ${iso(reverse(sort(a.lambs))[0])}")
+  }
+  for a in all {
+    let n = len(a.weights)
+    if n < 2 { continue }
+    let x = a.weights[0]
+    let y = a.weights[n - 1]
+    push(out, "gain ${a.tag} ${kg(x.n)} to ${kg(y.n)} ${floor(100 * (y.n - x.n) / (y.day - x.day) + 0.5)} g/day")
+  }
+  for s in sales { push(out, "sold ${s.tag} ${fixed(s.cents / 100, 2)} at ${s.age} days") }
+  let top = sortBy(filter(alive, a => len(a.weights) > 0), a => -a.weights[len(a.weights) - 1].n)
+  push(out, if len(top) == 0 { "heaviest none" } else { "heaviest ${top[0].tag} ${kg(top[0].weights[len(top[0].weights) - 1].n)}" })
+  let waits = filter(alive, a => a.free > today)
+  for a in waits { push(out, "wait ${a.tag} until ${iso(a.free)}") }
+  if len(waits) == 0 { push(out, "wait none") }
+  push(out, "income ${fixed(sum(map(sales, s => s.cents)) / 100, 2)}")
+  return ok(out)
+}
+
+for line in report(args())? { print(line) }

@@ -779,6 +779,19 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
       </div>
 
       <div class="bench-item">
+        <h3 class="result-h">Bad input probe: learning the data's rules</h3>
+        <div class="result-wrap"><table class="result">
+          <thead><tr><th scope="col">language, on Claude Haiku 5.5</th><th scope="col">all bad data</th><th scope="col">programs that flagged all of it</th><th scope="col">valid input</th></tr></thead>
+          <tbody>
+            <tr><td>Python, given the same new advice</td><td class="best">92%</td><td class="best">16 of 24</td><td>140 of 144</td></tr>
+            <tr><td>Vow, new probe</td><td>83%</td><td>14 of 24</td><td class="best">144 of 144</td></tr>
+            <tr><td>Vow, old probe</td><td>63%</td><td>0 of 24</td><td class="best">144 of 144</td></tr>
+          </tbody>
+        </table></div>
+        <p class="result-note">The bad input probe runs after a program passes its tests. It corrupts the test input and reports any copy that still gets a normal answer. The probe now also looks for rules the test data follows and breaks them one at a time. Examples include a name no other file has, one id with two different values, and a total that no longer adds up. When a program passes, the probe lists what it cannot check. A separate agent wrote three new tasks about fun run results, a flock record book, and a club's accounts. The new probe was finished before its author saw the tasks. On December 25, 2026, Claude Haiku 5.5 wrote 24 programs per row. Vow with the new probe flagged 239 of 288 bad data cases. Vow with the old probe flagged 181 of 288. Python, with the same new advice added to its prompt, flagged 264 of 288. Python is still ahead. Three Vow programs flagged only 4 of 36. Two had no tests, and one was left with probe warnings. The other 21 Vow programs flagged 235 of 252. The new probe and its new guide text were tested together, so this does not show how much each one helped. An earlier change on December 24, 2026, moved the advice to the top of the Vow guide. On the previous three tasks, Vow went from 191 to 203 of 288, which is small enough to be chance.</p>
+      </div>
+
+      <div class="bench-item">
         <h3 class="result-h">Speed: recursive fib(32)</h3>
         <p class="result-note">Measured Oct 7, 2026.</p>
         <div class="result-wrap"><table class="result">

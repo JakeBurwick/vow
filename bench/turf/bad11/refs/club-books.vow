@@ -1,0 +1,129 @@
+// Club books: closing balance per account, result of the year, bank movements per month, entries the bank has not handled.
+// Stops with an error on anything it cannot trust. Money is kept in whole cents, dates in days.
+struct Account { name, kind, side, cents }
+struct Entry { no, date, day, total, count, bank, wait }
+
+fn load(path) uses fs {
+  let t = readFile(path)?
+  if contains(t, "\u{FFFD}") { return err("${path}: damaged characters") }
+  return ok(t)
+}
+
+fn table(path, header) uses fs {
+  let rows = parseCsv(load(path)?)?
+  let want = split(header, ",")
+  if len(rows) == 0 or rows[0] != want { return err("${path}: expected the header ${header}") }
+  for row in rows {
+    if len(row) != len(want) or contains(row, "") { return err("${path}: cannot read ${join(row, ",")}") }
+  }
+  return ok(slice(rows, 1, len(rows)))
+}
+
+fn day(s) {
+  if not matches(s, `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`) { return err("bad date ${s}") }
+  return ok(parseDate(s)? / 86400000)
+}
+
+fn cents(s) {
+  if not matches(s, `^-?[0-9]+\.[0-9]{2}$`) { return err("bad amount ${s}") }
+  return int(replace(s, ".", ""))
+}
+
+fn euros(c) { return fixed(c / 100, 2) }
+
+fn readAccounts(doc) {
+  let accounts = {}
+  let apart = 0
+  if jsonType(field(doc, "accounts")) != "array" { return err("missing list of accounts") }
+  for a in jsonList(field(doc, "accounts")) {
+    let name = jsonStr(field(a, "account"))?
+    let kind = jsonStr(field(a, "kind"))?
+    let c = jsonNum(field(a, "cents"))?
+    if name == "" or has(accounts, name) { return err("bad accounts file: account '${name}' has no name or is listed twice") }
+    if not contains(["asset", "liability", "equity", "income", "expense"], kind) { return err("${name}: unexpected kind ${kind}") }
+    if not isInt(c) { return err("${name}: bad opening balance ${c}") }
+    if (kind == "income" or kind == "expense") and c != 0 { return err("${name}: unexpected opening balance ${c}") }
+    let side = if kind == "asset" or kind == "expense" { 1 } else { -1 }
+    accounts[name] = Account { name: name, kind: kind, side: side, cents: c }
+    apart = apart + side * c
+  }
+  if apart != 0 { return err("bad opening balances: the two sides are ${euros(apart)} apart") }
+  return ok(accounts)
+}
+
+fn report(paths) uses fs {
+  if len(paths) != 3 { return err("expected three files: accounts, journal, statement") }
+  let doc = parseJson(load(paths[0])?)?
+  let accounts = readAccounts(doc)?
+  let from = day(jsonStr(field(doc, "from"))?)?
+  let to = day(jsonStr(field(doc, "to"))?)?
+  let bank = jsonStr(field(doc, "bank"))?
+  if from > to or not has(accounts, bank) or accounts[bank].kind != "asset" { return err("bad year or bank account") }
+  let balance = accounts[bank].cents
+
+  let entries = []
+  for f in table(paths[1], "entry,date,account,debit,credit")? {
+    if f[0] != str(len(entries)) {
+      if f[0] != str(len(entries) + 1) { return err("expected entry ${len(entries) + 1}, got ${f[0]}") }
+      push(entries, Entry { no: len(entries) + 1, date: f[1], day: day(f[1])?, total: 0, count: 0, bank: 0, wait: -1 })
+    }
+    let e = entries[len(entries) - 1]
+    if f[1] != e.date or e.day < from or e.day > to { return err("entry ${e.no}: unexpected date ${f[1]}") }
+    if not has(accounts, f[2]) { return err("entry ${e.no}: account ${f[2]} is missing from the accounts file") }
+    let debit = cents(f[3])?
+    let credit = cents(f[4])?
+    if min(debit, credit) != 0 or max(debit, credit) == 0 { return err("entry ${e.no}: expected a debit or a credit") }
+    if f[2] == bank {
+      if e.bank != 0 { return err("entry ${e.no}: unexpected second line for the bank") }
+      e.bank = debit - credit
+    }
+    e.total = e.total + debit - credit
+    e.count = e.count + 1
+    entries[len(entries) - 1] = e
+    let a = accounts[f[2]]
+    a.cents = a.cents + a.side * (debit - credit)
+    accounts[f[2]] = a
+  }
+  for e in entries {
+    if e.total != 0 or e.count < 2 { return err("bad entry ${e.no}: debit and credit are ${euros(e.total)} apart") }
+  }
+
+  let prev = from
+  for f in table(paths[2], "date,entry,amount,balance")? {
+    let d = day(f[0])?
+    let amount = cents(f[2])?
+    balance = balance + amount
+    if cents(f[3])? != balance { return err("statement: expected balance ${euros(balance)}, got ${f[3]}") }
+    if d < prev { return err("statement: bad order, ${f[0]} is too early") }
+    prev = d
+    let i = int(f[1])? - 1
+    if i < 0 or i >= len(entries) { return err("statement: entry ${f[1]} is missing from the journal") }
+    let e = entries[i]
+    if e.bank == 0 or e.bank != amount or e.wait >= 0 { return err("statement: ${f[2]} cannot be entry ${e.no}") }
+    if d < e.day { return err("statement: entry ${e.no} cannot be handled before ${e.date}") }
+    e.wait = d - e.day
+    entries[i] = e
+  }
+
+  let out = []
+  let all = values(accounts)
+  for a in all { push(out, "${a.name} ${a.kind} ${euros(a.cents)}") }
+  let income = sum(map(filter(all, a => a.kind == "income"), a => a.cents))
+  let expense = sum(map(filter(all, a => a.kind == "expense"), a => a.cents))
+  push(out, "income ${euros(income)} expense ${euros(expense)} result ${euros(income - expense)}")
+  for month in sort(uniq(map(entries, e => slice(e.date, 0, 7)))) {
+    let own = filter(entries, e => startsWith(e.date, month))
+    push(out, "month ${month} ${len(own)} entries in ${euros(sum(map(own, e => max(0, e.bank))))} out ${euros(sum(map(own, e => max(0, -e.bank))))}")
+  }
+  let waiting = filter(entries, e => e.bank != 0 and e.wait < 0)
+  for e in waiting { push(out, "waiting ${e.no} ${e.date} ${euros(e.bank)}") }
+  if len(waiting) == 0 { push(out, "waiting none") }
+  let slow = sortBy(filter(entries, e => e.wait >= 0), e => -e.wait)
+  push(out, if len(slow) == 0 { "slowest none" } else { "slowest ${slow[0].no} ${slow[0].wait} days" })
+  let spent = sortBy(sortBy(filter(all, a => a.kind == "expense" and a.cents > 0), a => a.name), a => -a.cents)
+  push(out, if len(spent) == 0 { "most spent none" } else { "most spent ${spent[0].name} ${euros(spent[0].cents)}" })
+  push(out, "bank ${euros(balance)} books ${euros(accounts[bank].cents)}")
+  return ok(out)
+}
+
+for line in report(args())? { print(line) }
