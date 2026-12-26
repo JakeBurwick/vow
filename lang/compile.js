@@ -719,9 +719,11 @@ export function compile(src, ast, opts = {}) {
           cBlock(s.body.stmts, inner, body, fx);
           out.push(`const ${A} = ${a}, ${B} = ${b};`,
             `const ${N} = Math.max(0, Math.floor(${B}) - Math.ceil(${A}));`,
-            `if (${N} > 1000000) $Bt(${bref('range')}, [${A}, ${B}], ${nref(it)});`,
+            // no list is made here, so only a range that could never end is refused
+            `if (!(${N} <= 9007199254740991)) $Bt(${bref('range')}, [${A}, ${B}], ${nref(it)});`,
             `const ${S0} = Math.ceil(${A});`,
-            `for (let ${K} = 0; ${K} < ${N}; ${K}++) {`, `let ${bj} = ${S0} + ${K};`, ...body, `}`);
+            `for (let ${K} = 0; ${K} < ${N}; ${K}++) {`, `let ${bj} = ${S0} + ${K};`,
+            ...(s.body.stmts.length ? body : [step(s)]), `}`); // an empty loop still counts its turns
         } else {
           const x = cExpr(it, scope, out, fx);
           const T = tmp();

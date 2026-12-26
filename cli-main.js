@@ -1,4 +1,5 @@
-// Vow CLI body: runs inside a worker thread started by cli.js (bigger stack for deep recursion).
+// Vow CLI body, imported by cli.js. A program that may recurse deeply is handed to a worker
+// thread with a bigger stack, which runs this same file from the top (goDeep).
 // Vow CLI — run .vow programs with real I/O.
 //   node cli.js program.vow [args...]     run a program
 //   node cli.js --check program.vow       type-check only, run nothing
@@ -12,17 +13,20 @@
 import { readFile as fsRead, writeFile as fsWrite, appendFile as fsAppend } from 'node:fs/promises';
 import { readSync, writeSync, readFileSync } from 'node:fs';
 import process from 'node:process';
-import { createServer } from 'node:http';
-import { check } from './lang/checker.js';
+import { Worker, isMainThread, workerData } from 'node:worker_threads';
+import { check, BUILTIN_NAMES, TEST_BUILTINS } from './lang/checker.js';
 import { createRun, runRecorder, memoryFiles } from './lang/interp.js';
 import { createCompiledRun } from './lang/runtime.js';
 import { VowError, formatDiag, nodeLoc } from './lang/diagnostics.js';
 import { loadProgram, nodeHost } from './lang/modules.js';
-import { runTests, formatResult, summary } from './lang/testing.js';
-import { probe, formatProbe } from './lang/probe.js';
-import { tryPromises, formatPromises } from './lang/promises.js';
+import { mayRecurse } from './lang/stack.js';
+// the parts only some commands need (testing, probe, promises, node:http) are imported where they
+// are used: every one of them would add to the start of every program
 
 const argv = process.argv.slice(2);
+let acted = false; // has anything been written, read from stdin or sent? (see goDeep)
+// From a worker thread console.log is asynchronous, and process.exit can come before it lands.
+const say = (text) => writeOut(1, text + '\n'), complain = (text) => writeOut(2, text + '\n');
 const USAGE = [
   'usage: vow <file.vow> [args...]            run a program',
   '       vow --check <file.vow>              type-check only, run nothing',
@@ -37,10 +41,10 @@ const USAGE = [
   '       vow --allow fs-read[=dir] <file.vow>  files may be read, never written',
   '       vow --help | --version',
 ].join('\n');
-if (argv[0] === '--help' || argv[0] === '-h') { console.log(USAGE); process.exit(0); }
+if (argv[0] === '--help' || argv[0] === '-h') { say(USAGE); process.exit(0); }
 if (argv[0] === '--version' || argv[0] === '-v') {
   const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-  console.log(`vow ${version}`);
+  say(`vow ${version}`);
   process.exit(0);
 }
 // `vow test file.vow`: run the file's test blocks instead of the program (flags may come first)
@@ -71,7 +75,7 @@ while (argv[0]?.startsWith('--')) {
   else if (flag === '--seed') seed = argv.shift();
   else if (flag === '--max-steps') {
     const n = argv.shift();
-    if (!/^\d+$/.test(String(n ?? '').trim())) { console.error(`✗ --max-steps takes a whole number of steps (0 = no limit), got "${n}"`); process.exit(2); }
+    if (!/^\d+$/.test(String(n ?? '').trim())) { complain(`✗ --max-steps takes a whole number of steps (0 = no limit), got "${n}"`); process.exit(2); }
     maxSteps = Number(n) === 0 ? Infinity : Number(n);
   }
   else if (flag === '--sandbox') policy.on = true;
@@ -85,11 +89,11 @@ while (argv[0]?.startsWith('--')) {
         else if (policy.read !== null) policy.read = [...(policy.read ?? []), scope];
         continue;
       }
-      if (!['net', 'fs', 'env'].includes(cap)) { console.error(`✗ --allow: unknown capability '${cap}' (net, fs, fs-read, env)`); process.exit(2); }
+      if (!['net', 'fs', 'env'].includes(cap)) { complain(`✗ --allow: unknown capability '${cap}' (net, fs, fs-read, env)`); process.exit(2); }
       if (scope == null) policy.caps.set(cap, null);
       else if (policy.caps.get(cap) !== null) policy.caps.set(cap, [...(policy.caps.get(cap) ?? []), scope]);
     }
-  } else { console.error(`✗ unknown flag ${flag}\n${USAGE}`); process.exit(2); }
+  } else { complain(`✗ unknown flag ${flag}\n${USAGE}`); process.exit(2); }
 }
 if (argv[0] === 'test' && !testMode) { testMode = true; argv.shift(); }
 const file = argv[0];
@@ -101,18 +105,18 @@ if (testMode) {
     const a = rest.shift();
     if (a === '--filter') {
       testFilter = rest.shift();
-      if (testFilter == null || testFilter === '') { console.error('✗ --filter takes a word: vow test file.vow --filter word'); process.exit(2); }
+      if (testFilter == null || testFilter === '') { complain('✗ --filter takes a word: vow test file.vow --filter word'); process.exit(2); }
     } else if (a === '--no-probe') noProbe = true;
-    else { console.error(`✗ vow test takes a file, an optional --filter word and --no-probe, got "${a}"`); process.exit(2); }
+    else { complain(`✗ vow test takes a file, an optional --filter word and --no-probe, got "${a}"`); process.exit(2); }
   }
 }
 if (seed != null && seed !== '') {
-  if (!/^-?\d+$/.test(String(seed).trim())) { console.error(`✗ --seed / VOW_SEED must be a whole number, got "${seed}"`); process.exit(2); }
+  if (!/^-?\d+$/.test(String(seed).trim())) { complain(`✗ --seed / VOW_SEED must be a whole number, got "${seed}"`); process.exit(2); }
   seed = Number(seed);
 } else seed = undefined;
 
 if (!file) {
-  console.error(USAGE);
+  complain(USAGE);
   process.exit(2);
 }
 
@@ -120,7 +124,7 @@ let src;
 try {
   src = await fsRead(file, 'utf8');
 } catch (e) {
-  console.error(`✗ could not read ${file}: ${e.code ?? e.message}`);
+  complain(`✗ could not read ${file}: ${e.code ?? e.message}`);
   process.exit(2);
 }
 
@@ -132,8 +136,9 @@ const programArgs = argv.slice(1);
 // is on the terminal (or in the pipe) before the next statement runs, so a prompt shows up
 // before readLine() blocks and output never lands after the error text that followed it.
 // (console.log from a worker thread is asynchronous and can reorder against stderr.)
-const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 function writeOut(fd, text) {
+  acted = true;
   const buf = Buffer.from(text, 'utf8');
   let off = 0;
   while (off < buf.length) {
@@ -153,6 +158,7 @@ const errLine = (text) => writeOut(2, text + '\n');
 const stdin = { buf: '', eof: false, chunk: Buffer.alloc(65536) };
 function fillStdin() { // one read; false at end of input
   if (stdin.eof) return false;
+  acted = true;
   for (;;) {
     let n;
     try { n = readSync(0, stdin.chunk, 0, stdin.chunk.length, null); }
@@ -205,15 +211,18 @@ const ioBuiltins = {
     catch (e) { return err(`could not read "${p}": ${e.code ?? e.message}`); }
   },
   writeFile: async ([p, text]) => {
+    acted = true;
     try { await fsWrite(p, text); return ok(true); }
     catch (e) { return err(`could not write "${p}": ${e.code ?? e.message}`); }
   },
   // creates the file when it doesn't exist
   appendFile: async ([p, text]) => {
+    acted = true;
     try { await fsAppend(p, text); return ok(true); }
     catch (e) { return err(`could not append to "${p}": ${e.code ?? e.message}`); }
   },
   httpGet: async ([url]) => {
+    acted = true;
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: 'follow' });
       if (!res.ok) return err(`GET ${url} failed: HTTP ${res.status}${bodyHint(await res.text().catch(() => ''))}`);
@@ -224,6 +233,7 @@ const ioBuiltins = {
   },
   // any status is an ok (the caller reads .status); only a failure to get a response is an err
   httpRequest: async ([method, url, headers, body]) => {
+    acted = true;
     const m = method.toUpperCase();
     try {
       const res = await fetch(url, {
@@ -243,7 +253,10 @@ const ioBuiltins = {
   // time (the interpreter is single-threaded), each with a fresh step budget. A handler that
   // traps gets a 500 and the server keeps going. Binds 127.0.0.1 unless VOW_HOST is set
   // (set VOW_HOST=0.0.0.0 on a hosting platform).
-  serve: ([port, handler], node, ctx) => new Promise((resolve) => {
+  serve: async ([port, handler], node, ctx) => {
+   acted = true;
+   const { createServer } = await import('node:http');
+   return new Promise((resolve) => {
     const host = process.env.VOW_HOST || '127.0.0.1';
     let chain = Promise.resolve();
     const server = createServer((req, res) => {
@@ -289,7 +302,8 @@ const ioBuiltins = {
     server.requestTimeout = 15_000;
     server.on('error', (e) => resolve(err(`could not serve on port ${port}: ${e.code ?? e.message}`)));
     server.listen(port, host, () => errLine(`serving on http://${host === '0.0.0.0' ? 'localhost' : host}:${port}  (Ctrl+C to stop)`));
-  }),
+   });
+  },
 };
 
 // Runtime backstop for scoped grants (hosts, dirs, names can be computed at runtime,
@@ -297,20 +311,22 @@ const ioBuiltins = {
 import { resolve as resolvePath, sep } from 'node:path';
 const denied = (cap, what) => err(`sandbox: ${cap} access to ${what} is not allowed (--allow ${cap}=...)`);
 const permits = (cap, test) => !policy.on || policy.caps.get(cap) === null || (policy.caps.get(cap) ?? []).some(test);
+let memText = workerData?.memText ?? null; // already read by the main thread
 if (memFiles) {
   const chunk = Buffer.alloc(65536), parts = [];
-  for (;;) {
+  while (memText == null) {
     let n;
     try { n = readSync(3, chunk, 0, chunk.length, null); }
     catch (e) {
       if (e.code === 'EAGAIN') { sleep(2); continue; }
       if (e.code === 'EOF') break;
-      console.error('✗ --memory-files is for the bad-input probe: it needs the files on fd 3'); process.exit(2);
+      complain('✗ --memory-files is for the bad-input probe: it needs the files on fd 3'); process.exit(2);
     }
     if (n === 0) break;
     parts.push(Buffer.from(chunk.subarray(0, n)));
   }
-  Object.assign(ioBuiltins, memoryFiles(Object.entries(JSON.parse(Buffer.concat(parts).toString('utf8'))), (p, text) => writeOut(4, JSON.stringify([p, text]) + '\n')));
+  memText ??= Buffer.concat(parts).toString('utf8');
+  Object.assign(ioBuiltins, memoryFiles(Object.entries(JSON.parse(memText)), (p, text) => writeOut(4, JSON.stringify([p, text]) + '\n')));
 }
 const raw = { ...ioBuiltins };
 const under = (p) => (d) => (resolvePath(p) + sep).startsWith(resolvePath(d) + sep);
@@ -332,14 +348,29 @@ const guarded = {
 };
 Object.assign(ioBuiltins, guarded);
 
+// Starts this file again on a worker thread with a 512 MB stack and ends with its exit code.
+// Every Vow call costs several JS frames on the interpreter, and real recursive programs go
+// thousands of calls deep.
+function goDeep() {
+  const w = new Worker(new URL(import.meta.url), { argv: process.argv.slice(2), workerData: { memText }, resourceLimits: { stackSizeMb: 512 } });
+  return new Promise(() => {
+    w.on('error', (e) => { console.error(e); process.exit(2); });
+    w.on('exit', (code) => process.exit(code));
+  });
+}
+const isStackError = (e) => e instanceof RangeError && /call stack/i.test(e.message);
+
 try {
   // the main file plus every module it imports (relative to it), as one program
   const loaded = loadProgram(src, resolvePath(file), await nodeHost());
   src = loaded.src;
   const ast = loaded.ast;
   const { proved, effects, promises, shapes } = check(src, ast);
+  if (isMainThread && !checkOnly && (testMode || mayRecurse(ast, (n) => BUILTIN_NAMES.includes(n) || TEST_BUILTINS.includes(n)))) await goDeep();
   // --check and test: try inputs against every promise the prover could not settle
   const promiseLines = async () => {
+    if (!promises.length) return '';
+    const { tryPromises, formatPromises } = await import('./lang/promises.js');
     const r = await tryPromises(src, ast, { promises, shapes });
     if (r.broken) throw r.broken;
     return formatPromises(src, r);
@@ -352,7 +383,7 @@ try {
       const info = effects.fsWrite;
       const loc = info.node?.start != null ? nodeLoc(src, info.node) : null;
       const at = loc ? ` (${loc.file ? loc.file + ', ' : ''}line ${loc.line})` : '';
-      console.error(`✗ SandboxError: this program can write files, and the sandbox only grants reading them\n  fs: ${info.why}${at}\n  Nothing was run.\n  Likely fix: remove the write, or run with --allow fs=<dir> to let it write there`);
+      complain(`✗ SandboxError: this program can write files, and the sandbox only grants reading them\n  fs: ${info.why}${at}\n  Nothing was run.\n  Likely fix: remove the write, or run with --allow fs=<dir> to let it write there`);
       process.exit(3);
     }
     if (over.length) {
@@ -361,18 +392,18 @@ try {
         const at = loc ? ` (${loc.file ? loc.file + ', ' : ''}line ${loc.line})` : '';
         return `  ${cap}: ${info.why}${at}`;
       });
-      console.error(`✗ SandboxError: this program needs capabilities the sandbox does not grant\n${lines.join('\n')}\n  Nothing was run.\n  Likely fix: remove that access, or run with --allow ${over.map(([c]) => c).join(',')}`);
+      complain(`✗ SandboxError: this program needs capabilities the sandbox does not grant\n${lines.join('\n')}\n  Nothing was run.\n  Likely fix: remove that access, or run with --allow ${over.map(([c]) => c).join(',')}`);
       process.exit(3);
     }
   }
   if (checkOnly) {
     const promiseText = await promiseLines();
     const nmod = ast.modules ? ast.modules.length - 1 : 0;
-    console.log(`✓ ${file}${nmod ? ` and ${nmod} imported module${nmod === 1 ? '' : 's'}` : ''} type-check${nmod ? '' : 's'}${proved > 0 ? ` (${proved} contract obligation${proved === 1 ? '' : 's'} proven safe statically)` : ''}`);
-    if (promiseText) console.log(promiseText);
+    say(`✓ ${file}${nmod ? ` and ${nmod} imported module${nmod === 1 ? '' : 's'}` : ''} type-check${nmod ? '' : 's'}${proved > 0 ? ` (${proved} contract obligation${proved === 1 ? '' : 's'} proven safe statically)` : ''}`);
+    if (promiseText) say(promiseText);
     // Nudge toward tests: agents read tool output far more reliably than the guide.
     if (!ast.stmts.some(st => st.t === 'Test')) {
-      console.log(`  No tests yet, so this program is not finished: a spec's own checker rarely includes bad input, and nothing has tried any here. Add a \`test "name" { expectEq(run(${effects.has('fs') ? '["data.csv"], "", {"data.csv": "file text\\n"}' : '["arg"], ""'}), "expected output\\n") }\` block for each example and each error line in your spec, then run: vow test ${file} (it also reruns the program on corrupted copies of that input)`);
+      say(`  No tests yet, so this program is not finished: a spec's own checker rarely includes bad input, and nothing has tried any here. Add a \`test "name" { expectEq(run(${effects.has('fs') ? '["data.csv"], "", {"data.csv": "file text\\n"}' : '["arg"], ""'}), "expected output\\n") }\` block for each example and each error line in your spec, then run: vow test ${file} (it also reruns the program on corrupted copies of that input)`);
     }
     process.exit(0);
   }
@@ -390,9 +421,10 @@ try {
   let compiled = null;
   if (!forceInterp) {
     try { compiled = createCompiledRun(src, ast, runOpts); }
-    catch (e) { if (process.env.VOW_DEBUG) errLine(`(compiler fallback: ${e.message})`); }
+    catch (e) { if (isMainThread && isStackError(e)) await goDeep(); if (process.env.VOW_DEBUG) errLine(`(compiler fallback: ${e.message})`); }
   }
   if (testMode) {
+    const { runTests, formatResult, summary } = await import('./lang/testing.js');
     // every test block, one line each as it finishes, then a summary; exit 1 unless all passed
     const tests = compiled ? compiled.tests : createRun(src, ast, runOpts).tests;
     runRecorder.inputs = [];
@@ -405,6 +437,7 @@ try {
     }
     // the probe only means something once every test passes, and only on the whole suite
     if (s.code === 0 && !noProbe && testFilter == null) {
+      const { probe, formatProbe } = await import('./lang/probe.js');
       const p = formatProbe(await probe(file, runRecorder.inputs, effects));
       if (p.text) printLine(p.text);
       process.exit(p.code);
@@ -425,7 +458,10 @@ try {
     errLine(formatDiag(src, e.diag));
     process.exit(1);
   }
-  if (e instanceof RangeError && /call stack/i.test(e.message)) {
+  if (isStackError(e)) {
+    // deep data rather than deep calls (JSON nested thousands of levels, a very long expression):
+    // start over with the big stack, unless the program has already done something
+    if (isMainThread && !acted) await goDeep();
     errLine('✗ RuntimeError: ran out of stack space\n  The program recursed deeper than the machine allows.\n  Likely fix: turn the deepest recursion into a loop.');
     process.exit(1);
   }

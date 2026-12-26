@@ -1200,6 +1200,22 @@ for (const [dir, needles] of moduleDiagTests) {
       ['print(",".join(xs))', 'write join(xs, ",")'], ['print(s.length)', 'write len(s)'], ['print(s.foo(1))', 'call it as foo(s, 1)']].map(([line, want], i) =>
       [`habit from another language: ${line.split('\n')[0]}`, cli(['--check', prog('habit' + i, `let i = 0\nlet s = "ab"\nlet xs = ["a"]\n${line}\n`)]), r => r.status === 1 && r.stderr.includes(want)]),
     ['i - -1 and i--1 are still arithmetic', cli([prog('minus', 'let i = 3\nprint(i - -1, i--1)\n')]), r => r.status === 0 && r.stdout === '4 4\n'],
+    ['range: a loop of 3 million, compiled', cli([prog('range-big', 'let t = 0\nfor i in range(0, 3000000) { t = t + 1 }\nprint(t)\n')]), r => r.status === 0 && r.stdout === '3000000\n'],
+    ['range: a loop past a million on --interp', cli(['--interp', prog('range-big-i', 'let t = 0\nfor i in range(0, 1100000) { t = t + 1 }\nprint(t)\n')]), r => r.status === 0 && r.stdout === '1100000\n'],
+    ...[[], ['--interp']].map(f => [`range: an endless empty loop still hits the step limit ${f}`, cli([...f, '--max-steps', '1000', prog('range-empty', 'for i in range(0, 1000000000000) { }\n')]), r => r.status === 1 && r.stderr.includes('ran over 1,000 steps')]),
+    ...[[], ['--interp']].map(f => [`range: no end at all is refused ${f}`, cli([...f, prog('range-inf', 'for i in range(0, 1e16) { print(i) }\n')]), r => r.status === 1 && r.stderr.includes('is too big')]),
+    ['range: a list over 10 million says how to loop instead', cli([prog('range-list', 'print(len(range(0, 10000001)))\n')]), r => r.status === 1 && r.stderr.includes('for i in range(a, b)')],
+    ['range: bounds that are not whole, body changes the binder', cli([prog('range-frac', 'for i in range(0.5, 3.9) { i = i * 2\n print(i) }\n')]), r => r.stdout === '2\n4\n'],
+    ...[['itself', 'fn f(n) { if n == 0 { return 0 }\n return 1 + f(n - 1) }\nprint(f(20000))\n'],
+      ['through another fn', 'fn a(n) { if n == 0 { return 0 }\n return 1 + b(n) }\nfn b(n) { return a(n - 1) }\nprint(a(20000))\n'],
+      ['a nested fn', 'fn f(k) {\n fn g(n) { if n == 0 { return 0 }\n return k + g(n - 1) }\n return g(20000)\n}\nprint(f(1))\n'],
+      ['a lambda in a variable', 'let f = n => 0\nf = n => if n == 0 { 0 } else { 1 + f(n - 1) }\nprint(f(20000))\n'],
+      ['through map', 'fn d(n) { if n == 0 { return 0 }\n return 1 + sum(map([n - 1], d)) }\nprint(d(20000))\n'],
+      ['a fn kept in a struct', 'struct S { go, n }\nfn step(s) { if s.n == 0 { return 0 }\n let g = s.go\n return 1 + g(S { go: g, n: s.n - 1 }) }\nprint(step(S { go: step, n: 20000 }))\n']].map(([n, src], i) =>
+      [`deep recursion still gets the big stack: ${n}`, cli([prog('deep' + i, src)]), r => r.status === 0 && r.stdout === '20000\n']),
+    ['deeply nested JSON still parses', (() => { const f = join(tmpDir, 'deep.json'); writeFileSync(f, '['.repeat(40000) + ']'.repeat(40000)); return cli([prog('deepjson', `print(len(toJson(parseJson(readFile("${f}")?)?)))\n`)]); })(), r => r.status === 0 && r.stdout === '80000\n'],
+    ['an expression of 6000 terms still runs', cli([prog('longexpr', 'print(' + Array(6000).fill('1').join(' + ') + ')\n')]), r => r.status === 0 && r.stdout === '6000\n'],
+    ['casefold after the lazy table', cli([prog('fold', 'print(casefold("Straße ÀÉ"))\n')]), r => r.stdout === 'strasse àé\n'],
     ['exit("x") is a type error', cli(['--check', prog('exitstr', 'exit("x")\n')]), r => r.status === 1 && r.stderr.includes('exit() takes a num')],
     ['EXAMPLES.md temperature-converter: stdin mode', cli([tempF], '10C\n\nbadF\n'), r => r.status === 0 && r.stdout === '10C = 50F\nerror: not a number: badF\n2 converted\n'],
   );

@@ -541,9 +541,11 @@ export function createRun(src, ast, opts = {}) {
     len: ([v]) => v.length,
     range: ([a, b], node) => {
       const n = Math.max(0, Math.floor(b) - Math.ceil(a));
-      if (n > 1_000_000) trap(node, 'RuntimeError', `range(${display(a)}, ${display(b)}) is too big`,
-        'This range would create over a million items.', 'use a smaller range, or a while loop with a counter.');
-      return Array.from({ length: n }, (_, i) => Math.ceil(a) + i);
+      if (!(n <= 10_000_000)) trap(node, 'RuntimeError', `range(${display(a)}, ${display(b)}) is too big`,
+        'As a list this range would hold over 10 million numbers.', 'loop over it directly, which makes no list: for i in range(a, b) { ... }');
+      const out = new Array(n), first = Math.ceil(a);
+      for (let i = 0; i < n; i++) out[i] = first + i;
+      return out;
     },
     push: ([list, v]) => { list.push(v); return list; },
     pop: ([list]) => list.length === 0 ? err('the list is empty') : ok(list.pop()),
@@ -601,7 +603,10 @@ export function createRun(src, ast, opts = {}) {
     sum: ([l]) => l.reduce((a, b) => a + b, 0),
     parseJson: ([s]) => {
       try { const raw = JSON.parse(s); return ok(J(needsOrder(raw) || /[0-9.]{16}/.test(s) ? parseOrdered(s) : raw)); }
-      catch (e) { return err(`invalid JSON: ${e.message}`); }
+      catch (e) {
+        if (e instanceof RangeError) throw e; // valid but nested too deep for this stack: the CLI tries a bigger one
+        return err(`invalid JSON: ${e.message}`);
+      }
     },
     toJson: ([v], node) => jsonStringify(vowToRaw(v, node)),
     prettyJson: ([v], node) => jsonStringify(vowToRaw(v, node), '  '),
@@ -897,13 +902,17 @@ export function createRun(src, ast, opts = {}) {
 
   // Fn and Struct never reach here: program() hoists top-level ones and the parser lifts
   // nested fns (or turns capturing ones into a let + lambda).
-  function* execStmt(s, env) {
+  function countStep(s) {
     st.steps++;
     if (st.steps > st.maxSteps) {
       trap(s, 'RuntimeError', `the program ran over ${st.maxSteps.toLocaleString()} steps and was stopped`,
         'That many steps is usually an infinite loop, but it can also be heavy legitimate work.',
         `check that your while condition can become false and that loop counters actually change; if the work is real, raise the limit: vow --max-steps ${st.maxSteps * 10} main.vow (0 = no limit).`);
     }
+  }
+
+  function* execStmt(s, env) {
+    countStep(s);
     const frame = st.stack[st.stack.length - 1];
     frame.line = s.pos.line;
     frame.env = env;
@@ -949,8 +958,17 @@ export function createRun(src, ast, opts = {}) {
         return NORMAL;
       }
       case 'For': {
-        const list = yield* evalExpr(s.iter, env);
-        for (const item of [...list]) {
+        // for i in range(a, b): counted, never made into a list, so it can be any length
+        const it = s.iter;
+        let items;
+        if (it.t === 'Call' && it.callee === 'range' && it.args.length === 2 && !env.find('range')) {
+          const a = yield* evalExpr(it.args[0], env), b = yield* evalExpr(it.args[1], env);
+          const n = Math.max(0, Math.floor(b) - Math.ceil(a));
+          if (!(n <= Number.MAX_SAFE_INTEGER)) builtins.range([a, b], it);
+          items = (function* () { const first = Math.ceil(a); for (let k = 0; k < n; k++) yield first + k; })();
+          if (!s.body.stmts.length) { for (const _ of items) countStep(s); return NORMAL; } // an empty loop still counts its turns
+        } else items = [...yield* evalExpr(it, env)];
+        for (const item of items) {
           const inner = new Env(env);
           inner.declare(s.binder, item);
           const c = yield* execBlock(s.body, inner);
