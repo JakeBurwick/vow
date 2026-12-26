@@ -121,7 +121,7 @@ function jsonCorruptions(text) {
 // Text: lines split into fields on commas (when most lines have one) or whitespace.
 function textCorruptions(text) {
   const out = [];
-  const add = (what, t) => out.push({ what, text: t });
+  const add = (what, t, twin) => out.push({ what, text: t, twin }); // same twin: one mistake, reported once
   const nl = text.endsWith('\n');
   const lines = text.split('\n');
   if (nl) lines.pop();
@@ -164,11 +164,13 @@ function textCorruptions(text) {
       add(`${where} is "12a${u}"`, set('12a' + u));
       add(`${where} has no number, just "${u}"`, set(u));
     } else if (f.trim()) {
-      add(`${where} is empty`, set(''));
+      add(`${where} is empty`, set(''), `blank ${i}`);
     }
   });
   if (row.length > 1) add(`line ${lineNo} is missing its last field`, withRow(row.slice(0, -1)));
   add(`line ${lineNo} has an extra field`, withRow([...row, row[row.length - 1]]));
+
+  if (comma) spreadsheetCorruptions(lines, hasHeader ? first : -1, isNum, (what, ls, twin) => add(what, join(ls), twin));
 
   // the data's logic, not its format: two lines trading places (an OUT before its IN), two numbers
   // in one line trading places (a reading below the previous one), two dates in one line trading
@@ -195,6 +197,48 @@ function textCorruptions(text) {
   if (dates.length > 1 && row[dates[0]].trim() !== row[dates[1]].trim()) add(`line ${lineNo}: dates in fields ${dates[0] + 1} and ${dates[1] + 1} swapped (the later one now comes first)`, withRow(row.map((x, j) => j === dates[0] ? row[dates[1]] : j === dates[1] ? row[dates[0]] : x)));
   if (nums.length > 1 && row[nums[0]] !== row[nums[1]]) add(`line ${lineNo}: fields ${nums[0] + 1} and ${nums[1] + 1} swapped`, withRow(row.map((x, j) => j === nums[0] ? row[nums[1]] : j === nums[1] ? row[nums[0]] : x)));
   return out;
+}
+
+// What people and spreadsheets do to a table: 1,900 typed as a number, a space before a name, an
+// export without its header line or with its columns in another order. Every line still splits
+// into fields, so a program that reads by position goes on with the wrong ones.
+function spreadsheetCorruptions(lines, head, isNum, add) {
+  const cells = lines.map(l => l.replace(/\r$/, '').split(','));
+  const width = cells.find((c, i) => i !== head && lines[i].trim()).length;
+  const data = lines.map((l, i) => i).filter(i => i !== head && lines[i].trim());
+  if (lines.some(l => l.includes('"')) || data.some(i => cells[i].length !== width)) return; // not one plain table
+  const put = (i, fs) => lines.map((l, k) => k === i ? fs.join(',') + (l.endsWith('\r') ? '\r' : '') : l);
+  const kind = (c) => data.every(i => isNum(cells[i][c])) ? 'number' : data.every(i => cells[i][c].trim() && !/^[-+]?\d/.test(cells[i][c].trim())) ? 'name' : null;
+  const kinds = Array.from({ length: width }, (_, c) => kind(c));
+
+  const n = kinds.indexOf('number');
+  const whole = n < 0 ? undefined : data.find(i => /^\d{1,3}$/.test(cells[i][n].trim()));
+  if (whole !== undefined) {
+    const v = `1,${cells[whole][n].trim().padStart(3, '0')}`;
+    add(`line ${whole + 1}, field ${n + 1} ("${cells[whole][n].trim()}") is written with a thousands comma, ${v}`, put(whole, cells[whole].map((x, c) => c === n ? v : x)));
+  }
+  // a name used twice, the second time with a space before it: two spellings of one thing. When no
+  // name repeats, a name of nothing but spaces: the same missing trim() lets it through
+  const again = (c) => kinds[c] !== 'name' ? undefined : data.find((k, at) => data.slice(0, at).some(j => cells[j][c] === cells[k][c]));
+  const c1 = kinds.indexOf('name');
+  if (c1 >= 0 && kinds.every((_, c) => again(c) === undefined)) {
+    add(`line ${data[0] + 1}, field ${c1 + 1} ("${cells[data[0]][c1].trim()}") is only spaces`, put(data[0], cells[data[0]].map((x, k) => k === c1 ? '  ' : x)), `blank ${c1}`);
+  }
+  for (let c = 0; c < width; c++) {
+    const i = again(c);
+    if (i === undefined) continue;
+    add(`line ${i + 1}, field ${c + 1} ("${cells[i][c].trim()}") has a space before it`, put(i, cells[i].map((x, k) => k === c ? ' ' + x : x)));
+    break;
+  }
+  if (head < 0 || cells[head].length !== width) return;
+  if (data.length > 1) add('the header line is missing', lines.filter((_, i) => i !== head));
+  for (const k of ['number', 'name']) {
+    const [a, b] = kinds.map((x, c) => x === k ? c : -1).filter(c => c >= 0);
+    if (b === undefined) continue;
+    add(`columns ${a + 1} and ${b + 1} (${cells[head][a].trim()}, ${cells[head][b].trim()}) are in the other order, header included`,
+      lines.map((l, i) => l.trim() ? put(i, cells[i].map((x, c) => c === a ? cells[i][b] : c === b ? cells[i][a] : x))[i] : l));
+    break;
+  }
 }
 
 // In a log, the field that names the thing each line is about: not a value, shared by several
@@ -230,7 +274,7 @@ function corruptionsOf(inp) {
       if (isNum(s.v)) cs.push({ what: `is "12a"`, text: '12a' }, { what: 'is empty', text: '' });
       else if (isDate(s.v)) cs.push({ what: 'is the impossible date 2026-02-30', text: '2026-02-30' });
     }
-    for (const c of cs) out.push({ what: `${s.label}: ${c.what}`, input: s.set(c.text), slot: s.label, reorder: !!c.reorder, lost: !!c.lost });
+    for (const c of cs) out.push({ what: `${s.label}: ${c.what}`, input: s.set(c.text), slot: s.label, reorder: !!c.reorder, lost: !!c.lost, twin: c.twin && `${s.label} ${c.twin}` });
   }
   const texts = slots.filter(s => s.v.trim());
   for (const c of ruleCorruptions(texts.map(s => ({ label: s.label, text: s.v })))) {

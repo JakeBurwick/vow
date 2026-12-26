@@ -1151,6 +1151,19 @@ for (const [dir, needles] of moduleDiagTests) {
     ['probe: a test input held in a let is probed (--interp)', cli(['--interp', 'test', viaLet]), r => r.status === 1 && r.stdout.includes('dates in fields 2 and 3 swapped')],
     ['probe: a test input built by a helper is probed', cli(['test', viaFn]), r => r.status === 1 && r.stdout.includes('dates in fields 2 and 3 swapped')],
     ['probe: an event log with an event repeated is flagged', cli(['test', logF]), r => r.status === 1 && r.stdout.includes('line 3 (the last T-1 line) appears twice')],
+    ...(() => {
+      const csv = 'shop,fruit,sold,left\nMain,fig,12,3\nQuay,pear,900,4\nMain,plum,25,6\n';
+      const table = (name, body, input = csv) => cli(['test', prog(name, `${body}\ntest "t" { expect(len(run([], ${JSON.stringify(input)})) > 0) }\n`)]);
+      const loose = 'let by = {}\nfor l in slice(lines(readAll()?), 1, 99) {\n  let f = split(l, ",")\n  by[f[0]] = (if has(by, f[0]) { by[f[0]] } else { 0 }) + num(f[2])?\n}\nfor k in keys(by) { print("${k} ${by[k]}") }';
+      const strict = 'let by = {}\nlet all = lines(readAll()?)\nif len(all) < 2 or all[0] != "shop,fruit,sold,left" { exit(1) }\nfor l in slice(all, 1, 99) {\n  let f = split(l, ",")\n  if len(f) != 4 or trim(f[0]) == "" { exit(1) }\n  let k = trim(f[0])\n  by[k] = (if has(by, k) { by[k] } else { 0 }) + num(f[2])?\n}\nfor k in keys(by) { print("${k} ${by[k]}") }';
+      const said = ['thousands comma, 1,012', '("Main") has a space before it', 'the header line is missing', 'columns 3 and 4 (sold, left) are in the other order'];
+      return [
+        ['probe: a thousands comma, a stray space, no header and moved columns are flagged', table('sheet-loose', loose), r => r.status === 1 && said.every(s => r.stdout.includes(s))],
+        ['probe: a program that checks its header, width and names gets none of them', table('sheet-strict', strict), r => !said.some(s => r.stdout.includes(s)) && !r.stdout.includes('only spaces')],
+        ['probe: a name of only spaces, when no name repeats', table('sheet-blank', loose.replace('num(f[2])?', 'num(f[2])?\n  if f[0] == "" { exit(1) }'), csv.replace('Main,plum', 'East,plum')), r => r.stdout.includes('("Main") is only spaces')],
+        ['probe: a quoted table is left alone', table('sheet-quoted', loose, csv.replace('fig', '"fig"')), r => !said.some(s => r.stdout.includes(s))],
+      ];
+    })(),
     ['probe: one line alone is flagged when a result line vanishes', cli(['test', logF]), r => r.status === 1 && r.stdout.includes('only line 1, no other data')],
     ['run with files: a file corruption is flagged, with what the program would have written', cli(['test', fileSilent]), r => r.status === 1 && r.stdout.includes('2 tests, 2 passed') && r.stdout.includes('file "s.csv": line 2, field 2 ("2") is "12a"') && r.stdout.includes('[wrote vow-test-out.txt]\\ntotal 3') && r.stdout.includes('run(["s.csv"], "", {"s.csv": ""})')],
     ['run with files: the interpreter gives the same report', cli(['--interp', 'test', fileSilent]), r => r.stdout === cli(['test', fileSilent]).stdout],
@@ -1215,6 +1228,8 @@ for (const [dir, needles] of moduleDiagTests) {
       [`deep recursion still gets the big stack: ${n}`, cli([prog('deep' + i, src)]), r => r.status === 0 && r.stdout === '20000\n']),
     ['deeply nested JSON still parses', (() => { const f = join(tmpDir, 'deep.json'); writeFileSync(f, '['.repeat(40000) + ']'.repeat(40000)); return cli([prog('deepjson', `print(len(toJson(parseJson(readFile("${f}")?)?)))\n`)]); })(), r => r.status === 0 && r.stdout === '80000\n'],
     ['an expression of 6000 terms still runs', cli([prog('longexpr', 'print(' + Array(6000).fill('1').join(' + ') + ')\n')]), r => r.status === 0 && r.stdout === '6000\n'],
+    ['a byte order mark is not part of a file or of standard input', (() => { const f = join(tmpDir, 'bom.csv'); writeFileSync(f, '\uFEFFid,n\n1,2\n'); return spawnSync(process.execPath, ['cli.js', prog('bom', `print(startsWith(readFile("${f}")?, "id"))\nprint(startsWith(readAll()?, "id"))\n`)], { encoding: 'utf8', input: '\uFEFFid\n' }); })(), r => r.stdout === 'true\ntrue\n'],
+    ['a character cut in half by a 64 KB read stays whole', spawnSync(process.execPath, ['cli.js', prog('cut', 'let t = readAll()?\nprint(len(t))\nprint(contains(t, "\\u{FFFD}"))\n')], { encoding: 'utf8', input: 'a' + 'é'.repeat(60000) }), r => r.stdout === '60001\nfalse\n'],
     ['casefold after the lazy table', cli([prog('fold', 'print(casefold("Straße ÀÉ"))\n')]), r => r.stdout === 'strasse àé\n'],
     ['exit("x") is a type error', cli(['--check', prog('exitstr', 'exit("x")\n')]), r => r.status === 1 && r.stderr.includes('exit() takes a num')],
     ['EXAMPLES.md temperature-converter: stdin mode', cli([tempF], '10C\n\nbadF\n'), r => r.status === 0 && r.stdout === '10C = 50F\nerror: not a number: badF\n2 converted\n'],

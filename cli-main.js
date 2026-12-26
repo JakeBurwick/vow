@@ -155,7 +155,8 @@ const errLine = (text) => writeOut(2, text + '\n');
 
 // Standard input, read synchronously on fd 0 (a terminal or a pipe) and split into lines.
 // A partial final line (no trailing newline) is still a line; \r\n counts as one newline.
-const stdin = { buf: '', eof: false, chunk: Buffer.alloc(65536) };
+// The decoder keeps a character that two reads cut in half, and drops a leading byte order mark.
+const stdin = { buf: '', eof: false, chunk: Buffer.alloc(65536), text: new TextDecoder() };
 function fillStdin() { // one read; false at end of input
   if (stdin.eof) return false;
   acted = true;
@@ -167,8 +168,8 @@ function fillStdin() { // one read; false at end of input
       if (e.code === 'EOF' || e.code === 'EBADF') { stdin.eof = true; return false; } // Windows console at Ctrl+Z; stdin closed
       throw e;
     }
-    if (n === 0) { stdin.eof = true; return false; }
-    stdin.buf += stdin.chunk.toString('utf8', 0, n);
+    if (n === 0) { stdin.eof = true; stdin.buf += stdin.text.decode(); return false; }
+    stdin.buf += stdin.text.decode(stdin.chunk.subarray(0, n), { stream: true });
     return true;
   }
 }
@@ -207,7 +208,9 @@ const bodyHint = (text) => {
 
 const ioBuiltins = {
   readFile: async ([p]) => {
-    try { return ok(await fsRead(p, 'utf8')); }
+    // Excel starts its "CSV UTF-8" files with a byte order mark: not part of the text, and
+    // invisible in the first column's name
+    try { return ok((await fsRead(p, 'utf8')).replace(/^\uFEFF/, '')); }
     catch (e) { return err(`could not read "${p}": ${e.code ?? e.message}`); }
   },
   writeFile: async ([p, text]) => {

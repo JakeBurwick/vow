@@ -329,7 +329,7 @@ export function memoryFiles(files, onWrite = () => {}) {
   const held = new Map([...files].map(([p, text]) => [name(p), text]));
   const put = (p, text) => { held.set(name(p), text); onWrite(name(p), text); return { tag: 'ok', val: true }; };
   return {
-    readFile: ([p]) => held.has(name(p)) ? { tag: 'ok', val: held.get(name(p)) } : { tag: 'err', val: `could not read "${p}": ENOENT` },
+    readFile: ([p]) => held.has(name(p)) ? { tag: 'ok', val: held.get(name(p)).replace(/^\uFEFF/, '') } : { tag: 'err', val: `could not read "${p}": ENOENT` },
     writeFile: ([p, text]) => put(p, text),
     appendFile: ([p, text]) => put(p, (held.get(name(p)) ?? '') + text),
   };
