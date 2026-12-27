@@ -425,8 +425,10 @@ const vowStr = (s) => JSON.stringify(s);
 const LIMITS = [
   '  The probe only breaks rules it can see in the test data. It cannot know the rules of the ticket\'s subject.',
   '  Before you finish, go through each file and each pair of files: which values could be well written and still',
-  '  impossible (two entries that cannot both be true, more used than there is, a step out of order, a limit passed)?',
-  '  Stop with an error for each one.',
+  '  impossible (two entries that cannot both be true, more items taken than were in stock, a step out of order, a',
+  '  limit passed)?',
+  '  Stop with an error for each one, and only for what cannot be true: an overdrawn account, a loss, a refund, a tie',
+  '  or an unusually large value can be real, so print it.',
 ].join('\n');
 // The last line of a failing report. Agents that saw the flags and left them (bad8 d12, d13, d15)
 // stopped because the task's own checker had passed, under a summary reading "1 test, 1 passed".

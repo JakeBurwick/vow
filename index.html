@@ -664,7 +664,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Unmentioned bad data</h3>
-        <p class="result-note" id="bad-data-notice"><strong>Notice, December 26, 2026:</strong> All of the bad data tables on this page are unconfirmed. In these tests the AI agents worked in a copy of the Vow project. That copy also held the hidden bad data cases. Some agents reported reading the list of cases. The old logs do not show how many did. This could have changed the scores of Vow, Python and TypeScript. Treat these scores as unconfirmed. A new round of tests has started. It gives each agent a folder without the hidden cases, and records every step. Its numbers will be added to this page.</p>
+        <p class="result-note" id="bad-data-notice"><strong>Notice, updated December 27, 2026:</strong> The bad data results from before December 26, 2026 are unconfirmed. In those tests the AI agents worked in a copy of the Vow project. That copy also held the hidden bad data cases. Some agents reported reading the list of cases. The old logs do not show how many did. This could have changed the scores of Vow, Python and TypeScript. One set, the change requests, was run again on December 26, 2026. Each agent got a folder without the hidden cases, and every step was recorded. A search of all 96 records found no agent reaching the hidden cases. In that rerun Vow and Python tied when both got the same advice. The other sets have not been run again.</p>
         <p class="result-note">This benchmark measures whether agent programs report errors or output wrong answers when input contains unmentioned bad data. On Oct 20, 2026, Claude Haiku ran 4 agents per language across 3 rounds of 3 new tasks using CSV, JSON, and text logs. Tasks had 9 valid input tests and 10 to 12 bad data tests. Solutions passed all valid tests in rounds 2 and 3. Round 1 valid test passes were 108 of 108 for Vow and Python, and 104 for TypeScript.</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">round 1</th><th scope="col">round 2</th><th scope="col">round 3</th></tr></thead>
@@ -679,7 +679,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe</h3>
-        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 27, 2026 under "Unmentioned bad data".</p>
         <p class="result-note">On November 15 and 16, 2026, we benchmarked Claude Haiku 5.5 on nine new tasks across three sets with CSV, JSON, and text log inputs. Each task had 9 valid input tests and 10 to 12 bad data tests that the task description never mentioned, testing 36 programs per row. The bad-input probe in <code>vow test</code> changes test inputs one item at a time, reruns the program on each copy, and lists every copy where the program still printed a normal looking answer. The probe runs automatically because Vow's checker proves the program cannot reach the network, files, or environment. Every Vow, TypeScript, and Python program passed every valid input test, except one Python program that missed one.</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">all</th><th scope="col">set 1</th><th scope="col">set 2</th><th scope="col">set 3</th></tr></thead>
@@ -695,7 +695,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe on Sonnet 5.5</h3>
-        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 27, 2026 under "Unmentioned bad data".</p>
         <p class="result-note">On November 16, 2026, we reran the third set with logic problems in the data on Claude Sonnet 5.5, a larger model than Haiku 5.5. The tests used the same three tasks, the same prompts, and 12 programs per row, and every program in every row passed all 108 valid input tests. The table includes an extra row where the guide describes the probe but the probe is switched off, to check whether reading about the probe changes the result.</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">logic problems</th></tr></thead>
@@ -712,7 +712,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe: swapped dates</h3>
-        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 27, 2026 under "Unmentioned bad data".</p>
         <p class="result-note">On December 7, 2026, we updated the vow test probe to swap two dates in a record so an end date lands before its start date. On December 11, 2026, a separate agent built three tasks involving car rentals in CSV format, van hires in JSON format, and library loans in a text log. Most bad-data cases are about dates across days, and Claude Sonnet 5.5 wrote 12 programs per row.</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">end before start</th></tr></thead>
@@ -729,7 +729,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe: fixed</h3>
-        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 27, 2026 under "Unmentioned bad data".</p>
         <p class="result-note">We found a bug in the probe. It only read test inputs written directly inside the test's run(...) call. AI agents usually put the input in a variable first, and then the probe skipped the program and said no test ran the whole program. In the 36 saved Vow programs from the two sets before this one, 13 were skipped this way, so the earlier probe numbers on this page were measured with a probe that often did not run. Those numbers stay up as measured. The fix on December 17, 2026 records the inputs as the tests run. It also added checks for a log where one event appears twice and for a log cut down to one line. It also reworded the probe's warning, because agents read the old wording as permission to leave a warning unanswered. A separate agent that was not shown the probe built three new tasks: referendum counts in CSV format, theatre seat bookings in JSON format, and bus runs in a text log. Claude Sonnet 5.5 wrote 24 programs per row.</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">last five rounds</th><th scope="col">valid input</th></tr></thead>
@@ -746,7 +746,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe: three new tasks</h3>
-        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 27, 2026 under "Unmentioned bad data".</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">programs that flagged all of it</th><th scope="col">valid input</th></tr></thead>
           <tbody>
@@ -761,7 +761,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe: programs that read files</h3>
-        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 27, 2026 under "Unmentioned bad data".</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language</th><th scope="col">all bad data</th><th scope="col">programs that flagged all of it</th><th scope="col">valid input</th></tr></thead>
           <tbody>
@@ -787,7 +787,7 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
 
       <div class="bench-item">
         <h3 class="result-h">Bad input probe: learning the data's rules</h3>
-        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 26, 2026 under "Unmentioned bad data".</p>
+        <p class="result-note"><strong>Unconfirmed.</strong> See the notice of December 27, 2026 under "Unmentioned bad data".</p>
         <div class="result-wrap"><table class="result">
           <thead><tr><th scope="col">language, on Claude Haiku 5.5</th><th scope="col">all bad data</th><th scope="col">programs that flagged all of it</th><th scope="col">valid input</th></tr></thead>
           <tbody>
@@ -799,6 +799,21 @@ let m = {"n": "x", "q": 3}  // ✗ one value type per map;
         </table></div>
         <p class="result-note">The bad input probe runs after a program passes its tests. It corrupts the test input and reports any copy that still gets a normal answer. The probe now also looks for rules the test data follows and breaks them one at a time. Examples include a name no other file has, one id with two different values, and a total that no longer adds up. When a program passes, the probe lists what it cannot check. A separate agent wrote three new tasks about fun run results, a flock record book, and a club's accounts. The new probe was finished before its author saw the tasks. On December 25, 2026, Claude Haiku 5.5 wrote 24 programs per row. Vow with the new probe flagged 239 of 288 bad data cases. Vow with the old probe flagged 181 of 288. Python, with the same new advice added to its prompt, flagged 264 of 288. Three Vow programs flagged only 4 of 36. Two had no tests, and one was left with probe warnings. The other 21 Vow programs flagged 235 of 252. The new probe and its new guide text were tested together, so this does not show how much each one helped. An earlier change on December 24, 2026, moved the advice to the top of the Vow guide. On the previous three tasks, Vow went from 191 to 203 of 288, which is small enough to be chance.</p>
         <p class="result-note">In the runs above, the Python agents got the advice in their prompt, and the Vow agents had to find it in the guide. On December 25, 2026, Claude Haiku 5.5 wrote 24 more Vow programs with the same advice added to the Vow prompt. They flagged 266 of 288 bad data cases. That is a tie with Python, which flagged 264. The 24 Vow programs cost $1.14 to write. The 24 Python programs cost $0.42. Four Vow programs and three Python programs refused some valid input, such as an overdrawn bank account.</p>
+      </div>
+
+      <div class="bench-item">
+        <h3 class="result-h">Change requests, rerun in clean folders</h3>
+        <p class="result-note">On December 26, 2026, Claude Haiku 5.5 modified finished programs to meet 3 change requests. Each request adds a new file that must be combined with the old data. There are 24 programs per row. Each program was tested on 12 bad data cases that the request never mentioned, giving 288 cases per row. Each agent worked in its own folder without the hidden cases, and every step was recorded. A search of all 96 records found no agent reaching the hidden cases. The advice is 1 paragraph that tells the agent to look for impossible values and stop with an error. Vow agents get it from the Vow guide. One of the 2 Python rows got it in the prompt.</p>
+        <div class="result-wrap"><table class="result">
+          <thead><tr><th scope="col">language, on Claude Haiku 5.5</th><th scope="col">all bad data</th><th scope="col">valid input</th><th scope="col">cost of 24 programs</th></tr></thead>
+          <tbody>
+            <tr><td>Vow, short guide</td><td class="best">92%</td><td class="best">143 of 144</td><td>$1.65</td></tr>
+            <tr><td>Python, advice in the prompt</td><td class="best">91%</td><td class="best">143 of 144</td><td>$0.71</td></tr>
+            <tr><td>Vow, full guide and examples</td><td class="best">90%</td><td>142 of 144</td><td>$2.72</td></tr>
+            <tr><td>Python, no advice</td><td>80%</td><td>142 of 144</td><td class="best">$0.48</td></tr>
+          </tbody>
+        </table></div>
+        <p class="result-note">The top 3 rows, at 92%, 91% and 90%, are too close to separate. All 3 flagged more than Python without the advice, at 80%. This test shows no advantage for Vow over Python on bad data when both get the advice. The short guide is 8 KB. The full guide with its examples is 59 KB. The 24 programs written with the short guide cost $1.65, which is 39% less than the $2.72 with the full guide. Vow with the short guide cost 2.3 times as much as Python with the advice, which cost $0.71. The short guide is now the one Vow agents read first.</p>
       </div>
 
       <div class="bench-item">

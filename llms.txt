@@ -2,11 +2,12 @@
 
 > Vow is a programming language built for AI agents to write. Every compiler and runtime error says what is wrong, where, and gives a "Likely fix" line to act on. There is no null and there are no exceptions: anything that can fail returns a Result (`ok(v)` or `err(msg)`) that must be handled with `match` or `?`. Functions that touch the network, files or environment declare `uses net`, `uses fs` or `uses env`. Types are inferred, so programs carry no annotations. Vow compiles to JavaScript and needs only Node.js 20 or newer.
 
-Before writing Vow, read the language guide below in full. Install with `npm install -g github:JakeBurwick/vow`, run a program with `vow file.vow`, and after every edit run `vow --check file.vow` and apply each error's "Likely fix".
+Before writing Vow, read the short guide below in full. It is enough for most programs. Search the full guide when you need something it leaves out. Install with `npm install -g github:JakeBurwick/vow`, run a program with `vow file.vow`, and after every edit run `vow --check file.vow` and apply each error's "Likely fix".
 
 ## Docs
 
-- [Vow language guide](https://vow-lang.vercel.app/bench/VOW_GUIDE.md): the complete language in one file, written for an agent to learn Vow in one read
+- [Short guide](https://vow-lang.vercel.app/bench/VOW_GUIDE_SHORT.md): read this first (under 8 KB); one whole program, the rules that differ from other languages, the common builtins and the commands
+- [Full guide](https://vow-lang.vercel.app/bench/VOW_GUIDE.md): the complete language in one file, a reference to search for web servers, HTTP, modules, contracts, regular expressions and Unicode
 - [Verified examples](https://vow-lang.vercel.app/bench/EXAMPLES.md): working programs that passed the benchmark judge, showing Results, match, maps, JSON and recursion
 - [AGENTS.md template](https://vow-lang.vercel.app/templates/AGENTS.md): drop into a project root so a coding agent picks up the rules automatically
 

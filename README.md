@@ -87,6 +87,7 @@ Tested in October 2026 with Claude Haiku 4.5, Anthropic's smallest current model
 ## Learn
 
 - [Tutorial](https://vow-lang.vercel.app/#learn): 12 short lessons, each runnable in the browser.
+- [`bench/VOW_GUIDE_SHORT.md`](bench/VOW_GUIDE_SHORT.md): agents read this first to find one whole program, syntax rules that differ from other languages, and common builtins, then check `bench/VOW_GUIDE.md` for everything else.
 - [`bench/VOW_GUIDE.md`](bench/VOW_GUIDE.md): the complete language guide, written so an AI agent can learn Vow from it in one read. [`llms.txt`](llms.txt) points agents to it.
 - [`programs/`](programs/): example programs, including a live stock ticker, a Lisp interpreter and a multi-file to-do app.
 
@@ -94,9 +95,9 @@ Tested in October 2026 with Claude Haiku 4.5, Anthropic's smallest current model
 
 Vow was measured with AI agents (Claude Haiku) on problems it was never tuned on. The full method and every number are in [`RESULTS.md`](RESULTS.md).
 
-Measured October and November 2026 (dates per row). Numbers may be out of date; `RESULTS.md` has the latest.
+Measured October to December 2026 (dates per row). Numbers may be out of date; `RESULTS.md` has the latest.
 
-Notice, December 26, 2026: All of the bad data rows in this table are unconfirmed. In these tests the AI agents worked in a copy of the Vow project. That copy also held the hidden bad data cases. Some agents reported reading the list of cases. The old logs do not show how many did. This could have changed the scores of Vow, Python and TypeScript. Treat these scores as unconfirmed. A new round of tests has started. It gives each agent a folder without the hidden cases, and records every step. Its numbers will be added here.
+Notice, updated December 27, 2026: The bad data results from before December 26, 2026 are unconfirmed. In those tests the AI agents worked in a copy of the Vow project. That copy also held the hidden bad data cases. Some agents reported reading the list of cases. The old logs do not show how many did. This could have changed the scores of Vow, Python and TypeScript. One set, the change requests, was run again on December 26, 2026. Each agent got a folder without the hidden cases, and every step was recorded. A search of all 96 records found no agent reaching the hidden cases. In that rerun Vow and Python tied when both got the same advice. The other sets have not been run again.
 
 | Measure | Vow | Comparison | Measured |
 |---|---|---|---|
@@ -111,6 +112,7 @@ Notice, December 26, 2026: All of the bad data rows in this table are unconfirme
 | 10th set, programs that read files (travel claims, bakery batches, harbour dues), Claude Sonnet 5.6, after the probe learned to corrupt files (24 programs each) | 100% (288 of 288) | Python given the guide's paragraph about the probe 100% (288 of 288); Vow with that paragraph but no probe on files 92%; Vow with neither 41%; Python 39%; TypeScript 20%. In the earlier sets Python and TypeScript never got that paragraph | 2026-12-23 |
 | Same 10th set on the smaller Claude Haiku 5.5 (24 programs each) | 66% (191 of 288); 5 of 24 programs had no tests, so the probe never ran on them | Python given the guide's paragraph about the probe 91% (263 of 288); Python 35% | 2026-12-23 |
 | 11th set, three more tasks that join files (fun run, flock book, club books), Claude Haiku 5.5, after the probe learned to break the rules the test data follows (24 programs each) | 83% (239 of 288); 92% (266 of 288) with the paragraph about the probe in the prompt too | Python with the same paragraph in its prompt 92% (264 of 288), at 37% of Vow's cost; Vow with the probe before this change 63% (181 of 288) | 2026-12-25 |
+| Change requests on finished programs, each agent in its own folder without the hidden cases, Claude Haiku 5.5 (24 programs each) | 92% (264 of 288) with the short guide, $1.65; 90% (259 of 288) with the full guide and examples, $2.72 | Python with the same advice in its prompt 91% (263 of 288), $0.71; Python without it 80% (231 of 288), $0.48 | 2026-12-26 |
 | Recursive fib(32) | 0.09 s | Python 0.14 s | 2026-10-07 |
 | Agent code passing 150 fresh hidden tests per task | 99.5% | TypeScript 99.3% | 2026-10-08 |
 | Failed submissions, 3 new hard tasks (Lisp interpreter, JSON schema validator, spreadsheet), 9 runs | 1 | TypeScript 0 | 2026-10-13 |

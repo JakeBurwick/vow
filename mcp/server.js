@@ -4,7 +4,7 @@
 //
 //   claude mcp add vow -- node /path/to/vow-lang/mcp/server.js
 //
-// Tools: vow_guide (the language guide), vow_check (type-check + contract proofs,
+// Tools: vow_guide (the short guide; find searches the full one), vow_check (type-check + contract proofs,
 // no execution), vow_run (sandboxed run: no fs/net/env, 10s and 5M-step limits),
 // vow_test (the program's test blocks, same sandbox).
 // Imports: pass `path` (the absolute path the code is saved at) and imports load from disk
@@ -18,14 +18,23 @@ import { loadCode } from './server-load.js';
 import { isAbsolute } from 'node:path';
 
 const GUIDE = readFileSync(new URL('../bench/VOW_GUIDE.md', import.meta.url), 'utf8');
+const SHORT = 'With these tools, vow_check, vow_run and vow_test do what the vow commands below do, and vow_guide with `find` searches the full reference (for example find: "http").\n\n' +
+  readFileSync(new URL('../bench/VOW_GUIDE_SHORT.md', import.meta.url), 'utf8');
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const MAX_CODE = 200_000;
 
 const TOOLS = [
   {
     name: 'vow_guide',
-    description: 'Return the Vow language guide. Read this before writing any Vow code: Vow has no nulls or exceptions, every Result must be handled, and only "${expr}" interpolates in a string (plain braces are text).',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    description: 'Return the Vow language guide. Read this before writing any Vow code: Vow has no nulls or exceptions, every Result must be handled, and only "${expr}" interpolates in a string (plain braces are text). Without arguments it returns the short guide, which is enough for most programs. With find it returns the parts of the full reference that mention that text.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        find: { type: 'string', description: 'Optional: text to look up in the full reference, such as a builtin or a topic ("httpGet", "web server", "import", "ensures").' },
+        full: { type: 'boolean', description: 'Optional: true returns the whole full reference (38 KB). Prefer find.' },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: 'vow_check',
@@ -68,6 +77,23 @@ const TOOLS = [
     },
   },
 ];
+
+// The full reference, searched: sections whose heading has the text come whole, other sections give their matching lines.
+function toolGuide({ find, full }) {
+  if (find !== undefined && typeof find !== 'string') return text('find must be a string', true);
+  if (full === true) return text(GUIDE);
+  const q = (find ?? '').trim().toLowerCase();
+  if (!q) return text(SHORT);
+  const sections = GUIDE.split(/\n(?=##+ )/), whole = [], parts = [];
+  for (const s of sections) {
+    const [head, ...body] = s.split('\n');
+    if (head.toLowerCase().includes(q)) { whole.push(s.trim()); continue; }
+    const hits = body.filter(l => l.toLowerCase().includes(q));
+    if (hits.length) parts.push(`${head}\n${hits.join('\n')}`);
+  }
+  if (whole.length || parts.length) return text([...whole, ...parts].join('\n\n'));
+  return text(`nothing in the full reference mentions "${find.trim()}". Its sections:\n${sections.slice(1).map(s => s.split('\n')[0].replace(/^#+ /, '- ')).join('\n')}`);
+}
 
 const text = (t, isError = false) => ({ content: [{ type: 'text', text: t }], isError });
 
@@ -135,13 +161,17 @@ async function handle(msg) {
         protocolVersion: params?.protocolVersion ?? '2025-06-18',
         capabilities: { tools: {} },
         serverInfo: { name: 'vow', version: VERSION },
-        instructions: 'Vow is a language built for AI agents. Call vow_guide once, write the program, then iterate with vow_run (or vow_check): every error message names the fix. Before shipping a program written from a spec, add test blocks (one per example and per error line of the spec) and run vow_test until every test passes.',
+        instructions: 'Vow is a language built for AI agents. Call vow_guide once, write the program, then iterate with vow_run (or vow_check): every error message names the fix. Before shipping a program written from a spec, add test blocks (one per example and per error line of the spec) and run vow_test until every test passes. ' +
+          'A program is finished when vow_test passes, and not before: a checker that comes with the spec rarely includes bad input. ' +
+          'vow_test also runs a bad-input probe: it corrupts the inputs of your run(...) tests (broken fields, missing rows, unknown names, one id with two values, totals that do not add up, files that disagree) and fails when a corrupted copy still gets a normal answer. ' +
+          'It cannot know the rules of the subject, so also go through each file and each pair of files yourself for values that are well written and still impossible, and stop with an error for each one. ' +
+          'Stop only for what cannot be true: an overdrawn account, a loss, a refund, a tie or an unusually large value can be real, so print it.',
       };
     case 'ping': return {};
     case 'tools/list': return { tools: TOOLS };
     case 'tools/call': {
       const name = params?.name, a = params?.arguments ?? {};
-      if (name === 'vow_guide') return text(GUIDE);
+      if (name === 'vow_guide') return toolGuide(a);
       if (name === 'vow_check') return await toolCheck(a);
       if (name === 'vow_run') return await toolRun(a);
       if (name === 'vow_test') return await toolRun(a, 'test');

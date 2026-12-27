@@ -301,7 +301,7 @@ No edge for Vow here: TypeScript was perfect on all three, Python's misses were 
 
 ## Bad data nobody mentioned (2026-10-20)
 
-**Notice, December 26, 2026: All of the bad data tables below, from here to the end of the page, are unconfirmed.** In these tests the AI agents worked in a copy of the Vow project. That copy also held the hidden bad data cases. Some agents reported reading the list of cases. The old logs do not show how many did. This could have changed the scores of Vow, Python and TypeScript. Treat these scores as unconfirmed. A new round of tests has started. It gives each agent a folder without the hidden cases, and records every step. Its numbers will be added to this page.
+**Notice, updated December 27, 2026:** The bad data results from before December 26, 2026 are unconfirmed. In those tests the AI agents worked in a copy of the Vow project. That copy also held the hidden bad data cases. Some agents reported reading the list of cases. The old logs do not show how many did. This could have changed the scores of Vow, Python and TypeScript. One set, the change requests, was run again on December 26, 2026. Each agent got a folder without the hidden cases, and every step was recorded. A search of all 96 records found no agent reaching the hidden cases. In that rerun Vow and Python tied when both got the same advice. The other sets have not been run again.
 
 Question: when a ticket describes only the happy path, does the agent's program say something is wrong on bad data, or print a normal-looking answer? Three tickets (sales-report CSV, user-stats JSON, latency logs) that never mention errors or validation; hidden suites with 9 happy checks and 10-11 bad-data traps each, where no normal output is correct (bench/turf/bad/, README there). Claude Haiku 4.5, 4 agents per language, each solving all three (12 solutions per language). Every solution passed the visible checks on its first submission. `exit(code)` was added to Vow before the runs, with a neutral guide line.
 
@@ -452,6 +452,7 @@ Five conditions, `run-agents.mjs --set bad7 --model sonnet`, runs d1-d4, 12 solu
 "End before start" is the five traps where one record's end comes before its start: a car returned before it was picked up, a van back the same day or two days before it went out, a van due back before it went out, and a book returned five days before it was borrowed. No Python, TypeScript or probe-off Vow program stopped on any of the 20. The date swap is the largest single gain the probe has had: 35% to 95% on those traps, 63% to 90% overall, on one change.
 
 The one happy miss: a van-hire solution with the date swap (d2) checked for overlapping hires assuming the list was in time order, and rejected a valid input whose hires were listed out of order (`error: overlapping hires for K2`). A loud refusal of good data, not a silent wrong number, but a miss all the same.
+
 ### Probe fix: tests that hold their input in a variable (2026-12-20)
 
 Until 3a26cf0 the probe only read inputs written literally inside a test's `run(...)` call. Agents usually write `let inp = "..."` and then `run([], inp)`; the probe then saw no input, skipped the program and printed "no test runs the whole program". In the saved bad6 and bad7 Sonnet solutions, 13 of 36 Vow programs were skipped that way, so every earlier probe-on number was measured with a probe that often did not run. The fix records the inputs as the tests run, on both backends. The same commit adds three corruptions (an event in a log repeated, a thing's first two events swapped, a log cut to its first line when that leaves a result line without an answer); none of them flags any of the 21 Vow references of sets 1-7 or set 8. 8b20f1b rewords the report: Sonnet agents read "unless the ticket says what to print" as permission to leave a flag unanswered.
@@ -587,3 +588,50 @@ Fresh set bad11 (fun-run: JSON, CSV and a text log; flock-book: CSV and a text l
 - **With the advice in the same place, Vow and Python tie** (p = 0.47). Moving it into the prompt is a clear gain for Vow (p = 0.015), and all 24 programs pass `vow test`.
 - **So this set shows no advantage for Vow on bad data**, and Vow cost 2.7 times as much. It also cannot show one: both rows miss almost only the same three fun-run traps.
 - **The advice makes both languages refuse some valid input.** 4 of 8 Vow and 3 of 8 Python club-books programs reject a legal overdrawn account, a loss or a refund. Their error messages say "goes below zero" and "more is used than there is", so the likely cause is the phrase "more used than there is" in the paragraph, applied to money. The difference from the guide-only row (0 of 24 programs) is p = 0.08.
+
+### Change requests on finished programs (2026-12-26, not blind: see the clean rerun below)
+
+bad12 is three change requests on the bad11 programs, written by a separate agent that was not told how the probe works or what we expected; the person running the test did not see the traps before scoring. Each adds a new file, joins it with the old data and changes the output. A fresh Claude Haiku 5.5 agent gets a finished program (rows `vowpmt` and `pyrul` above, both written with the advice) and the request. Neither prompt mentions bad data. 24 programs per row, $2.07 in all. Of 12 traps per task, 3 break old data and 9 break the new data.
+
+| condition | all traps | old data | new: format | new: logic | new: files compared | programs loud on every trap | happy (hidden) | cost |
+|---|---|---|---|---|---|---|---|---|
+| **Vow** | **265/288 (92%)** | 72/72 | 72/72 | 64/72 | 57/72 | **9/24** | 143/144 | $1.63 |
+| Python | 222/288 (77%) | 72/72 | 72/72 | 38/72 | 40/72 | 2/24 | 142/144 | $0.44 |
+
+- **Vow programs extend their protection to the new data better** (193/216 against 150/216, p < 0.0001, shuffling whole programs within each task). Nothing was lost on the old data in either language.
+- **The rows do not get the same advice.** Vow agents are told to read the guide, which opens with the advice on bad data. Python agents get none. So this measures what each language brings along by itself, and does not show that the probe, the tests or the language causes the difference. The next table has the Python row that settles it.
+- All 24 Vow programs end with the tests and the probe passing, and all 24 gained tests (150 in total). The Python programs started without tests, because nobody had asked for any.
+- Vow cost 3.7 times as much. No program shares more than 4% of its new lines with a reference.
+
+**Python with the advice in the prompt (`pyeda`, same day, tickets, starting programs and scoring, 24 programs, $0.65).** The wording is the one Vow's guide had in the row above.
+
+| condition | all traps | old data | new: format | new: logic | new: files compared | programs loud on every trap | happy (hidden) | cost |
+|---|---|---|---|---|---|---|---|---|
+| **Python, advice in the prompt** | **268/288 (93%)** | 72/72 | 72/72 | 66/72 | 58/72 | **10/24** | 141/144 | $0.65 |
+| Vow, advice in its guide | 265/288 (92%) | 72/72 | 72/72 | 64/72 | 57/72 | 9/24 | 143/144 | $1.63 |
+| Python, no advice | 222/288 (77%) | 72/72 | 72/72 | 38/72 | 40/72 | 2/24 | 142/144 | $0.44 |
+
+- **Python with the advice ties Vow** (p = 0.54) and beats Python without it (p < 0.0001). The lead above came from the advice, not from Vow's tests, its probe or the language.
+- What Vow does add is delivery: its guide brings the advice into every session, and a Python agent gets it only when somebody puts it in the prompt.
+- Both rows miss almost only the same three traps, each of which needs knowledge of the world: a fleece heavier than its sheep, a ram that fathers a litter at 23 days old, a 5K finisher born in the year of the race.
+- Vow cost 2.5 times as much as Python with the advice.
+
+**These rows were not blind (found 2026-12-26).** The agents worked in a copy of this repo, so `bench/turf/bad12/README.md` (the hidden traps by name) and `tasks.js` (the hidden checks) were in reach. In 5 of the 72 final answers of this set, agents mention that material: two Python and two Vow agents say they read the trap list, and one Python agent with the advice says it ran all 18 hidden cases. In set 11 one Vow agent (`vowrul`) says it read the list. The logs of those rounds hold only the final answer, so how many others did is unknown; one of two extra sample agents, recorded step by step, opened the README. Every earlier bad-data set was run in the same kind of folder. Treat the comparisons in sets 10, 11 and 12 as unconfirmed until they are rerun with `bench/turf/probe/run-clean.mjs`, which gives each agent a folder without those files and records every step.
+
+### Change requests rerun in clean folders (2026-12-26)
+Same three change requests, starting programs, model (Haiku 5.5) and scoring, 24 programs per row, but each agent works in its own folder with only the ticket, its visible checks, the program and (for Vow) the language and guide (`run-clean.mjs`). Every step is recorded; a search of all 96 step logs found no agent reaching the hidden cases. Twelve runs were cut off when the laptop slept and were rerun from the start.
+
+| condition | all traps | old data | new: format | new: logic | new: files compared | programs loud on every trap | happy (hidden) | cost |
+|---|---|---|---|---|---|---|---|---|
+| Vow, short guide (7.6 KB, full guide there to search) | 264/288 (92%) | 72/72 | 72/72 | 64/72 | 56/72 | 8/24 | 143/144 | $1.65 |
+| Vow, full guide and examples (59 KB) | 259/288 (90%) | 72/72 | 72/72 | 59/72 | 56/72 | 7/24 | 142/144 | $2.72 |
+| Python, advice in the prompt | 263/288 (91%) | 72/72 | 72/72 | 63/72 | 56/72 | 7/24 | 143/144 | $0.71 |
+| Python, no advice | 231/288 (80%) | 72/72 | 72/72 | 42/72 | 45/72 | 3/24 | 142/144 | $0.48 |
+
+- **The tie holds in clean folders.** Vow with either guide and Python with the advice do not differ (p = 1.0 and 0.61). All three beat Python without the advice (p < 0.005).
+- The earlier rows moved little: Vow 265 to 259, Python with the advice 268 to 263, Python without it 222 to 231. This says nothing direct about sets 4 to 11, which have not been rerun.
+- **The short guide costs 39% less than the full one** (p = 0.004) with no measured loss. Most of that is a price step: runs whose context passed about 100,000 tokens were billed at 5 times the base rate, 17 of 24 with the full guide, 9 of 24 with the short one, none in Python. At the base rate the two would cost $1.21 and $1.28.
+- Vow with the short guide still costs 2.3 times as much as Python with the advice; its agents write about 80% more output tokens.
+- The short guide published on 2026-12-27 differs from the tested one in three places: it names the command `vow` where the tested copy said `node cli.js`, says how to install it, and links the full guide. The `vow_guide` tool now returns the short guide and searches the full one; agents have not been measured with that tool.
+- The language version is newer than in the first round (probe checks for messy tables), so the first round's costs are not directly comparable.
+

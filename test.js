@@ -1232,6 +1232,21 @@ for (const [dir, needles] of moduleDiagTests) {
     ['a character cut in half by a 64 KB read stays whole', spawnSync(process.execPath, ['cli.js', prog('cut', 'let t = readAll()?\nprint(len(t))\nprint(contains(t, "\\u{FFFD}"))\n')], { encoding: 'utf8', input: 'a' + 'é'.repeat(60000) }), r => r.stdout === '60001\nfalse\n'],
     ['casefold after the lazy table', cli([prog('fold', 'print(casefold("Straße ÀÉ"))\n')]), r => r.stdout === 'strasse àé\n'],
     ['exit("x") is a type error', cli(['--check', prog('exitstr', 'exit("x")\n')]), r => r.status === 1 && r.stderr.includes('exit() takes a num')],
+    ...(() => { // the guide tool: short by default, find searches the full one
+      const ask = [{}, { find: 'web server' }, { find: 'httpGet' }, { find: 'zzz' }, { full: true }, { find: 3 }];
+      const out = spawnSync(process.execPath, ['mcp/server.js'], { cwd: here, encoding: 'utf8', input: ask.map((a, id) => JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'vow_guide', arguments: a } }) + '\n').join('') });
+      const by = Object.fromEntries(out.stdout.split('\n').filter(Boolean).map(l => JSON.parse(l)).map(m => [m.id, m.result]));
+      const t = i => by[i]?.content[0].text ?? '';
+      return [
+        ['vow_guide gives the short guide', by[0], () => t(0).includes('# Vow: short guide for agents') && t(0).length < 9000],
+        ['vow_guide find: a whole section by its heading', by[1], () => t(1).startsWith('## Web servers') && t(1).length > 500 && t(1).length < 12000],
+        ['vow_guide find: lines from other sections', by[2], () => t(2).includes('httpGet') && t(2).length < 12000],
+        ['vow_guide find: no match lists the sections', by[3], () => t(3).includes('- Web servers')],
+        ['vow_guide full', by[4], () => t(4).includes('## Common mistakes')],
+        ['vow_guide find must be text', by[5], () => by[5]?.isError === true],
+      ];
+    })(),
+    ['VOW_GUIDE_SHORT.md: its program passes its own tests', cli(['test', prog('shortguide', readFileSync(join(here, 'bench/VOW_GUIDE_SHORT.md'), 'utf8').split('```')[1].replace(/^\n/, ''))]), r => r.status === 0],
     ['EXAMPLES.md temperature-converter: stdin mode', cli([tempF], '10C\n\nbadF\n'), r => r.status === 0 && r.stdout === '10C = 50F\nerror: not a number: badF\n2 converted\n'],
   );
   for (const [name, r, ok] of checks) {

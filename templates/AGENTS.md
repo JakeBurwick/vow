@@ -15,7 +15,8 @@ Install: `npm install -g github:JakeBurwick/vow`. In Claude Code, `claude mcp ad
 
 ## Links
 
-- Language guide: https://vow-lang.vercel.app/bench/VOW_GUIDE.md
+- Short guide, read first: https://vow-lang.vercel.app/bench/VOW_GUIDE_SHORT.md
+- Full guide, to search: https://vow-lang.vercel.app/bench/VOW_GUIDE.md
 - Verified examples: https://vow-lang.vercel.app/bench/EXAMPLES.md
 - Example programs: https://github.com/JakeBurwick/vow/tree/main/programs
 - Tutorial: https://vow-lang.vercel.app/#learn
