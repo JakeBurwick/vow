@@ -230,6 +230,19 @@ function spreadsheetCorruptions(lines, head, isNum, add) {
     add(`line ${i + 1}, field ${c + 1} ("${cells[i][c].trim()}") has a space before it`, put(i, cells[i].map((x, k) => k === c ? ' ' + x : x)));
     break;
   }
+  // a name used twice, the second time saved in one text encoding and read in another (ö as Ã¶)
+  const garble = (v) => {
+    const o = v.search(/[à-ÿ]/), at = o >= 0 ? o : v.search(/(?<=[a-z]{2})[aeiou](?=[a-z])/i);
+    return at < 0 ? null : v.slice(0, at) + 'Ã' + (o >= 0 ? String.fromCharCode(v.charCodeAt(at) - 64) : '©') + v.slice(at + 1);
+  };
+  for (let c = 0; c < width; c++) {
+    if (kinds[c] !== 'name') continue;
+    const twice = data.filter((k, at) => data.slice(0, at).some(j => cells[j][c] === cells[k][c]) && isWord(cells[k][c]) && garble(cells[k][c]));
+    const i = twice.find(k => /[à-ÿ]/.test(cells[k][c])) ?? twice[0];
+    if (i === undefined) continue;
+    const v = garble(cells[i][c]);
+    add(`line ${i + 1}, field ${c + 1} ("${cells[i][c].trim()}") was read in the wrong text encoding, "${v.trim()}"`, put(i, cells[i].map((x, k) => k === c ? v : x)), 'garbled');
+  }
   if (head < 0 || cells[head].length !== width) return;
   if (data.length > 1) add('the header line is missing', lines.filter((_, i) => i !== head));
   for (const k of ['number', 'name']) {
@@ -239,6 +252,41 @@ function spreadsheetCorruptions(lines, head, isNum, add) {
       lines.map((l, i) => l.trim() ? put(i, cells[i].map((x, c) => c === a ? cells[i][b] : c === b ? cells[i][a] : x))[i] : l));
     break;
   }
+}
+
+// A name written in letters, not a code: spaces, hyphens and apostrophes may join its words.
+const isWord = (s) => /^[\p{L}][\p{L} '’-]*$/u.test(s.trim()) && /\p{L}{4}/u.test(s);
+
+// Valid names a program may wrongly refuse: one name per name column of the tables in this input, with one
+// letter changed everywhere it stands. `odd` has an accented letter there, or a space after it; `plain` an unaccented letter. A
+// program that takes only the names it knows refuses both, which is right. One that takes `plain`
+// and refuses `odd` turns real names away.
+const CODES = /user|login|slug|code|\bid\b|key|url|mail|handle|sku|lang|currency/i;
+function accentedNames(inp) {
+  const out = [], seen = new Set(), all = [inp.stdin, ...Object.values(filesOf(inp))];
+  for (const text of all) {
+    const rows = text.split(/\r?\n/).filter(l => l.trim()).map(l => l.split(','));
+    if (rows.length < 2 || rows[0].length < 2 || text.includes('"') || rows.some(c => c.length !== rows[0].length)) continue;
+    for (let c = 0; c < rows[0].length; c++) {
+      if (CODES.test(rows[0][c]) || !rows.slice(1).every(x => isWord(x[c]))) continue;
+      // the last name in order, so that a sorted column stays sorted
+      const v = rows.slice(1).map(x => x[c].trim()).filter(x => /[a-z]{3}/.test(x)).sort().at(-1);
+      if (v === undefined || seen.has(v)) continue;
+      seen.add(v);
+      const vowel = v.search(/(?<=[a-z])[aeiou]/), at = vowel >= 0 ? vowel : v.search(/(?<=[a-z]{2})[a-z]/), old = v[at];
+      const to = (ch) => {
+        const w = v.slice(0, at) + ch + v.slice(at + 1);
+        // whole cells only: "iron" must not change inside "heavy iron"
+        const swap = (t) => t.split('\n').map(l => l.split(',').map(x => x.trim() === v ? x.replace(v, w) : x).join(',')).join('\n');
+        return { w, input: { ...inp, args: inp.args.map(a => a === v ? w : a), stdin: swap(inp.stdin), ...(inp.files ? { files: Object.fromEntries(Object.entries(inp.files).map(([n, t]) => [n, swap(t)])) } : {}) } };
+      };
+      const plain = to(old === 'z' ? 'y' : 'z');
+      out.push({ kind: 'accent', odd: to(/[aeiou]/.test(old) ? { a: 'á', e: 'é', i: 'í', o: 'ó', u: 'ú' }[old] : 'é'), plain });
+      // and a name of two words, when every name in the column is one word
+      if (rows.slice(1).every(x => !x[c].trim().includes(' '))) out.push({ kind: 'words', odd: to(old + ' '), plain });
+    }
+  }
+  return out.slice(0, 12);
 }
 
 // In a log, the field that names the thing each line is about: not a value, shared by several
@@ -382,7 +430,9 @@ export async function probe(file, inputs, effects) {
     for (const j of jobs) { const n = nth.get(j.slot) ?? 0; nth.set(j.slot, n + 1); j.turn = n; }
     jobs.sort((a, b) => a.turn - b.turn);
   }
-  const chosen = [...rules.slice(0, MAX_RULES), ...jobs.slice(0, MAX_CORRUPTIONS)];
+  // (names in the wrong encoding come on top, at most 8, so they push nothing else out)
+  const garbled = jobs.filter(j => j.twin?.endsWith(' garbled')).slice(0, 8);
+  const chosen = [...rules.slice(0, MAX_RULES), ...jobs.filter(j => !j.twin?.endsWith(' garbled')).slice(0, MAX_CORRUPTIONS), ...garbled];
   const runs = await pool(chosen, CONCURRENCY, (j) => runOnce(file, j.input));
   const silent = [], twins = new Set();
   chosen.forEach((j, i) => {
@@ -394,7 +444,7 @@ export async function probe(file, inputs, effects) {
     if (j.lost && !lostAnswer(j.base, r, j.from)) return;
     if (j.twin && twins.has(j.twin)) return;
     twins.add(j.twin);
-    silent.push({ what: j.what, input: j.input, output: r.stdout });
+    silent.push({ what: j.what, input: j.input, output: r.stdout, garbled: !!j.twin?.endsWith(' garbled') });
   });
   // the other way round: valid input written differently must get the same answer. Only one
   // variant is safe to call valid in every format: the last line with or without its line break.
@@ -410,6 +460,15 @@ export async function probe(file, inputs, effects) {
     if (failed(r) || r.stdout !== b.run.stdout) refused.push({ what: t.endsWith('\n') ? `${label} without the line break after its last line` : `${label} with a line break after its last line`, input: alt, output: r.stdout + r.stderr, base: b.run.stdout });
     }
   }
+  const accents = bases.flatMap(b => accentedNames(b.inp).map(n => ({ ...n, base: b.run }))).filter(n => !covered.has(key(n.odd.input)));
+  const tried = await pool(accents, CONCURRENCY, async (n) => {
+    const r = await runOnce(file, n.odd.input);
+    return loud(r, n.base) && !loud(await runOnce(file, n.plain.input), n.base) ? r : null;
+  });
+  tried.forEach((r, i) => {
+    const { kind, odd, plain } = accents[i];
+    if (r && !refused.some(x => x.kind === kind)) refused.push({ kind, what: `the name "${odd.w}"`, plain: plain.w, input: odd.input, output: r.stdout + r.stderr });
+  });
   const data = bases.some(b => [...b.inp.args, b.inp.stdin, ...Object.values(filesOf(b.inp))].some(t => /^\s*[[{]/.test(t) || (/\n.*\S/.test(t) && /\S[ ,\t]+\S/.test(t))));
   return { tried: chosen.length, silent, refused, data };
 }
@@ -442,7 +501,11 @@ export function formatProbe(res) {
   if (res.noRun && res.mem) return { text: 'probe: no test gives the program its files, so bad input was not tried. Add a test per ticket example, with each file\'s name and text: expectEq(run(["data.csv"], "", {"data.csv": "file text\\n"}), "expected output\\n")', code: 0 };
   if (res.noRun) return { text: 'probe: no test runs the whole program, so bad input was not tried. Add a test per ticket example: expectEq(run(["arg"], "stdin text"), "expected output\\n")', code: 0 };
   if (!res.tried) return { text: '', code: 0 }; // the test inputs are empty: nothing to corrupt
-  const ref = (res.refused ?? []).flatMap(x => [`✗ probe: valid input written another way got a different answer: ${x.what}`,
+  const ref = (res.refused ?? []).flatMap(x => x.plain ? [`✗ probe: a real name was refused: ${x.what} stops the program, "${x.plain}" does not`,
+    `    printed:  ${clip(x.output) || '(nothing)'}`,
+    ...(x.kind === 'words' ? ['  A name can be two words (forêt noire, Mill Lane): allow single spaces inside it, matches(s, `^\\p{L}+( \\p{L}+)*$`).']
+      : ['  Names have letters outside a to z (forêt, Müller, 山田). Test for a letter with \\p{L}, for lower case with s == lower(s):', '  matches(s, `^\\p{L}+( \\p{L}+)*$`).']),
+    '  If the ticket rules this name out, add a test that runs this input and expects the error.'] : [`✗ probe: valid input written another way got a different answer: ${x.what}`,
     `    expected: ${clip(x.base)}`, `    printed:  ${clip(x.output) || '(nothing)'}`,
     '  Many exports and editors leave the last line without a line break, or add one. Both are the same data:',
     '  split the text into lines and ignore one empty last line, so both give the same answer.']);
@@ -454,6 +517,7 @@ export function formatProbe(res) {
   if (n > 12) lines.push(`    … and ${n - 12} more`);
   const ex = res.silent.map(x => x.input).sort((a, b) => size(a) - size(b))[0];
   lines.push(
+    ...(res.silent.some(x => x.garbled) ? ['  Text read in the wrong encoding: stop when matches(text, `\\u{FFFD}|[\\u{C2}\\u{C3}][\\u{80}-\\u{BF}]`). Correct accents (ö, Ã) pass it.'] : []),
     '  A normal-looking answer built from bad data hides the problem from whoever reads the output.',
     '  A ticket that says nothing about input like this is not permission to answer it: it is exactly the',
     '  case to stop on. Likely fix: stop with an error. Parse with a',

@@ -1164,6 +1164,25 @@ for (const [dir, needles] of moduleDiagTests) {
         ['probe: a quoted table is left alone', table('sheet-quoted', loose, csv.replace('fig', '"fig"')), r => !said.some(s => r.stdout.includes(s))],
       ];
     })(),
+    ...(() => { // letters outside a to z
+      const csv = 'day,yard,kg\n2026-03-01,Quarry,4\n2026-03-02,Mill Lane,6\n2026-03-03,Quarry,5\n';
+      const body = (rule) => `let sums = {}\nlet all = readFile("t.csv")?\nfor r in slice(lines(trim(all)), 1, len(lines(trim(all)))) {\n  let f = split(r, ",")\n  ${rule}\n  let kg = num(f[2])?\n  sums[f[1]] = if has(sums, f[1]) { sums[f[1]] + kg } else { kg }\n}\nfor y in sort(keys(sums)) { print("\${y} \${sums[y]}") }\n`;
+      const t = (name, rule, data = csv, out = 'Mill Lane 6\nQuarry 9\n') => cli(['test', prog(name, `${body(rule)}test "t" { expectEq(run([], "", {"t.csv": ${JSON.stringify(data)}}), ${JSON.stringify(out)}) }\n`)]);
+      const stop = (cond) => `if ${cond} {\n    eprint("error: yard \${f[1]}")\n    exit(1)\n  }`, wrong = 'read in the wrong text encoding', real = 'a real name was refused';
+      const plain = t('acc-none', ''), ascii = t('acc-ascii', stop('not matches(f[1], `^[A-Za-z ]+$`)'));
+      return [
+        ['probe: a repeated name in the wrong encoding is flagged', plain, r => r.status === 1 && r.stdout.includes(`("Quarry") was ${wrong}, "QuÃ©rry"`) && !r.stdout.includes(real)],
+        ['probe: an accented name in the data is the one garbled', t('acc-own', '', csv.replaceAll('Quarry', 'Köln'), 'Köln 9\nMill Lane 6\n'), r => r.stdout.includes('"KÃ¶ln"')],
+        ['probe: the pattern in the report stops garbled text, takes accents', t('acc-fixed', stop('matches(f[1], `\\u{FFFD}|[\\u{C2}\\u{C3}][\\u{80}-\\u{BF}]`)')), r => plain.stdout.includes('matches(text, `\\u{FFFD}|[\\u{C2}\\u{C3}][\\u{80}-\\u{BF}]`)') && !r.stdout.includes(wrong) && !r.stdout.includes(real)],
+        ['probe: a program that takes only a to z is told about the name it refuses', ascii, r => r.status === 1 && r.stdout.includes(real) && r.stdout.includes('"Quárry" stops the program, "Quzrry" does not') && !r.stdout.includes(wrong)],
+        ['probe: one word only is told about a name of two words', t('acc-word', stop('not matches(f[1], `^\\p{L}+$`)'), csv.replace('Mill Lane', 'Orchard'), 'Orchard 6\nQuarry 9\n'), r => r.status === 1 && r.stdout.includes('"Qua rry" stops the program, "Quzrry" does not') && !r.stdout.includes('"Quárry"')],
+        ['probe: the pattern for names takes both', t('acc-both', stop('not matches(f[1], `^\\p{L}+( \\p{L}+)*$`)'), csv.replace('Mill Lane', 'Orchard'), 'Orchard 6\nQuarry 9\n'), r => ascii.stdout.includes('matches(s, `^\\p{L}+( \\p{L}+)*$`)') && !r.stdout.includes(real)],
+        ['probe: \\p{L} takes the accented name', t('acc-letters', stop('not matches(f[1], `^[\\p{L} ]+$`)')), r => !r.stdout.includes(real)],
+        ['probe: a program that takes only the names it knows is not told so', t('acc-known', stop('not contains(["Quarry", "Mill Lane"], f[1])')), r => !r.stdout.includes(real) && !r.stdout.includes(wrong)],
+        ['probe: codes may be a to z only', t('acc-codes', stop('not matches(f[1], `^[A-Za-z ]+$`)'), csv.replace('yard', 'user code')), r => !r.stdout.includes(real)],
+        ['probe: a name used once is not garbled', t('acc-once', '', csv.replace('3,Quarry', '3,Orchard'), 'Mill Lane 6\nOrchard 5\nQuarry 4\n'), r => !r.stdout.includes(wrong)],
+      ];
+    })(),
     ['probe: one line alone is flagged when a result line vanishes', cli(['test', logF]), r => r.status === 1 && r.stdout.includes('only line 1, no other data')],
     ['run with files: a file corruption is flagged, with what the program would have written', cli(['test', fileSilent]), r => r.status === 1 && r.stdout.includes('2 tests, 2 passed') && r.stdout.includes('file "s.csv": line 2, field 2 ("2") is "12a"') && r.stdout.includes('[wrote vow-test-out.txt]\\ntotal 3') && r.stdout.includes('run(["s.csv"], "", {"s.csv": ""})')],
     ['run with files: the interpreter gives the same report', cli(['--interp', 'test', fileSilent]), r => r.stdout === cli(['test', fileSilent]).stdout],
