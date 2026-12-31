@@ -1046,6 +1046,67 @@ for (const [dir, needles] of moduleDiagTests) {
     ['--allow fs-read does not grant net or env', cli(['--allow', 'fs-read', net]), r => r.status === 3 && r.stderr.includes('net:')],
     ['--allow fs-read plus fs=dir reads anywhere granted, writes only in dir', cli(['--allow', `fs-read=${tmpDir},fs=${join(tmpDir, 'out')}`, roWrite]), r => r.status === 0 && r.stdout.startsWith('2\nsandbox: fs access to') && readFileSync(roData, 'utf8') === '7\n8\n'],
   ];
+  // grants hold where a path or a request lands, not only how it is written
+  {
+    const { mkdirSync, symlinkSync, existsSync, realpathSync } = await import('node:fs');
+    const { spawn } = await import('node:child_process');
+    const { once } = await import('node:events');
+    const root = realpathSync(mkdtempSync(join(tmpDir, 'land-')));
+    const at = (...p) => join(root, ...p);
+    for (const d of ['in', 'in/sub', 'in-two', 'out', 'out/deep']) mkdirSync(at(d));
+    for (const f of ['in/a.txt', 'in/sub/b.txt']) writeFileSync(at(f), 'fine');
+    for (const f of ['out/s.txt', 'in-two/s.txt']) writeFileSync(at(f), 'SECRET');
+    for (const [to, l] of [['out', 'in/dir'], ['out/s.txt', 'in/file'], ['out/new.txt', 'in/dangle'], ['out/deep', 'in/deep'], ['in/sub', 'in/ok'], ['in/loop', 'in/loop'], ['in', 'alias']]) symlinkSync(at(to), at(l));
+    const read = (p) => prog('land', `match readFile(${JSON.stringify(p)}) { ok(t) => print(t)  err(e) => print(e) }\n`);
+    const write = (fn, p) => prog('land', `match ${fn}(${JSON.stringify(p)}, "x") { ok(t) => print("wrote")  err(e) => print(e) }\n`);
+    const no = (r) => r.status === 0 && r.stdout.startsWith('sandbox: fs access to');
+    const fsIn = ['--allow', `fs=${at('in')}`];
+    checks.push(
+      ['fs grant: a linked directory does not lead out', cli([...fsIn, read(at('in/dir/s.txt'))]), no],
+      ['fs-read grant: a linked file does not lead out', cli(['--allow', `fs-read=${at('in')}`, read(at('in/file'))]), no],
+      ['fs grant: ".." after a link does not lead out', cli([...fsIn, read(at('in') + '/deep/../s.txt')]), r => r.status === 0 && !r.stdout.includes('SECRET')],
+      ['fs grant: a directory with the same start is another directory', cli([...fsIn, read(at('in-two/s.txt'))]), no],
+      ['fs grant: a loop of links is refused', cli([...fsIn, read(at('in/loop'))]), no],
+      ['fs grant: writing through a link that points at nothing', cli([...fsIn, write('writeFile', at('in/dangle'))]), r => no(r) && !existsSync(at('out/new.txt'))],
+      ['fs grant: appending through a link', cli([...fsIn, write('appendFile', at('in/file'))]), r => no(r) && readFileSync(at('out/s.txt'), 'utf8') === 'SECRET'],
+      ['fs grant: a link that stays inside works', cli([...fsIn, read(at('in/ok/b.txt'))]), r => r.stdout === 'fine\n'],
+      ['fs grant given through a link works', cli(['--allow', `fs=${at('alias')}`, read(at('in/a.txt'))]), r => r.stdout === 'fine\n'],
+      ['fs grant on / works', cli(['--allow', 'fs=/', read(at('in/a.txt'))]), r => r.stdout === 'fine\n'],
+      ['fs grant: a new file inside is written', cli([...fsIn, write('writeFile', at('in/new.txt'))]), r => r.stdout === 'wrote\n' && existsSync(at('in/new.txt'))],
+      ['fs grant: a missing file is named as written', cli([...fsIn, read(at('in') + '/sub/../none')]), r => r.stdout === `could not read "${at('in')}/sub/../none": ENOENT\n`],
+    );
+    // two hosts in a process of their own (cli() blocks this one); both print what reaches them
+    const servers = spawn(process.execPath, ['--input-type=module', '-e', `
+      import http from 'node:http';
+      const b = http.createServer((q, r) => r.end('OTHER HOST'));
+      b.listen(0, '127.0.0.1', () => {
+        const other = '127.0.0.1:' + b.address().port;
+        const a = http.createServer((q, r) => {
+          const go = { '/away': [302, 'http://' + other + '/'], '/two': [302, '/away'], '/same': [302, '/end'], '/keep': [307, '/end'], '/round': [302, '/round'] }[q.url];
+          if (go) { r.writeHead(go[0], { location: go[1] }); return r.end(); }
+          let t = ''; q.on('data', (c) => t += c); q.on('end', () => r.end(q.method + ' [' + t + ']'));
+        });
+        a.listen(0, '127.0.0.1', () => console.log(JSON.stringify(['127.0.0.1:' + a.address().port, other])));
+      });`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const [a, b] = JSON.parse(String((await once(servers.stdout, 'data'))[0]));
+    const get = (path) => prog('hop', `match httpGet("http://${a}${path}") { ok(t) => print(t)  err(e) => print(e) }\n`);
+    const post = (path) => prog('hop', `match httpRequest("POST", "http://${a}${path}", {"content-type": "text/plain"}, "hi") { ok(r) => print(r.body)  err(e) => print(e) }\n`);
+    const one = ['--allow', `net=${a}`];
+    const refused = (r) => r.status === 0 && r.stdout.includes(`sandbox: net access to ${b} is not allowed`) && !r.stdout.includes('OTHER HOST');
+    checks.push(
+      ['net grant: a redirect to another host is refused', cli([...one, get('/away')]), refused],
+      ['net grant: the second hop is checked too', cli([...one, get('/two')]), refused],
+      ['net grant: httpRequest is held to it as well', cli([...one, post('/away')]), refused],
+      ['net grant: --interp is held to it as well', cli(['--interp', ...one, get('/away')]), refused],
+      ['net grant: a redirect on the same host works', cli([...one, get('/same')]), r => r.stdout === 'GET []\n'],
+      ['net grant: a redirect to a host that is also granted works', cli(['--allow', `net=${a},net=${b}`, get('/away')]), r => r.stdout === 'OTHER HOST\n'],
+      ['net grant: a 302 turns a POST into a GET, as fetch does', cli([...one, post('/same')]), r => r.stdout === 'GET []\n'],
+      ['net grant: a 307 keeps the POST and its body', cli([...one, post('/keep')]), r => r.stdout === 'POST [hi]\n'],
+      ['net grant: endless redirects stop', cli([...one, get('/round')]), r => r.stdout.includes('too many redirects')],
+      ['net granted for any host still follows redirects', cli(['--allow', 'net', get('/away')]), r => r.stdout === 'OTHER HOST\n'],
+    );
+    servers.kill();
+  }
   // the same destination for stdout and stderr: every printed line must come before the error text
   const both = spawnSync(process.execPath, [join(here, 'cli.js'), order], { cwd: here, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
   checks.push(['stdout+stderr interleave in program order', { status: both.status, stdout: both.stdout, stderr: both.stderr }, r => r.stdout.split('\n').length === 3001]);

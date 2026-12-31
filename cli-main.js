@@ -11,7 +11,7 @@
 //                                                  then the bad-input probe (--no-probe skips it)
 
 import { readFile as fsRead, writeFile as fsWrite, appendFile as fsAppend } from 'node:fs/promises';
-import { readSync, writeSync, readFileSync } from 'node:fs';
+import { readSync, writeSync, readFileSync, realpathSync, readlinkSync } from 'node:fs';
 import process from 'node:process';
 import { Worker, isMainThread, workerData } from 'node:worker_threads';
 import { check, BUILTIN_NAMES, TEST_BUILTINS } from './lang/checker.js';
@@ -206,6 +206,30 @@ const bodyHint = (text) => {
   return t ? ` ${JSON.stringify(t.length > 200 ? t.slice(0, 197) + '...' : t)}` : '';
 };
 
+// fetch that holds every redirect to the net grant. With a host list, each hop is checked before the
+// request to it goes out; a grant checked only on the first URL let that host send the program anywhere.
+async function fetchGranted(url, init) {
+  if (!policy.on || policy.caps.get('net') === null) return fetch(url, { ...init, redirect: 'follow' });
+  let at = new URL(url), { method = 'GET', headers = {}, body } = init;
+  for (let hops = 0; ; hops++) {
+    if (!permits('net', h => h === at.host)) throw new Error(`redirected; ${denied('net', at.host).val}`);
+    const res = await fetch(at, { ...init, method, headers, body, redirect: 'manual' });
+    const to = res.headers.get('location');
+    if (![301, 302, 303, 307, 308].includes(res.status) || to == null) return res;
+    await res.body?.cancel();
+    if (hops === 20) throw new Error('too many redirects');
+    const next = new URL(to, at);
+    // the same rules fetch follows: these redirects turn into a GET without the body
+    if ((res.status === 303 && method !== 'HEAD') || (res.status < 303 && method === 'POST')) {
+      if (method !== 'GET') headers = without(headers, /^content-/i);
+      method = 'GET'; body = undefined;
+    }
+    if (next.origin !== at.origin) headers = without(headers, /^(authorization|proxy-authorization|cookie|host)$/i);
+    at = next;
+  }
+}
+const without = (headers, drop) => Object.fromEntries(Object.entries(headers).filter(([k]) => !drop.test(k)));
+
 const ioBuiltins = {
   readFile: async ([p]) => {
     // Excel starts its "CSV UTF-8" files with a byte order mark: not part of the text, and
@@ -227,7 +251,7 @@ const ioBuiltins = {
   httpGet: async ([url]) => {
     acted = true;
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: 'follow' });
+      const res = await fetchGranted(url, { signal: AbortSignal.timeout(15000) });
       if (!res.ok) return err(`GET ${url} failed: HTTP ${res.status}${bodyHint(await res.text().catch(() => ''))}`);
       return ok(await res.text());
     } catch (e) {
@@ -239,8 +263,8 @@ const ioBuiltins = {
     acted = true;
     const m = method.toUpperCase();
     try {
-      const res = await fetch(url, {
-        method: m, headers: Object.fromEntries(headers), signal: AbortSignal.timeout(15000), redirect: 'follow',
+      const res = await fetchGranted(url, {
+        method: m, headers: Object.fromEntries(headers), signal: AbortSignal.timeout(15000),
         body: body === '' || m === 'GET' || m === 'HEAD' ? undefined : body,
       });
       return ok(httpResponse(res, await res.text()));
@@ -311,7 +335,7 @@ const ioBuiltins = {
 
 // Runtime backstop for scoped grants (hosts, dirs, names can be computed at runtime,
 // so only the capability itself is provable before the run).
-import { resolve as resolvePath, sep } from 'node:path';
+import { resolve as resolvePath, dirname, basename, join as joinPath, sep } from 'node:path';
 const denied = (cap, what) => err(`sandbox: ${cap} access to ${what} is not allowed (--allow ${cap}=...)`);
 const permits = (cap, test) => !policy.on || policy.caps.get(cap) === null || (policy.caps.get(cap) ?? []).some(test);
 let memText = workerData?.memText ?? null; // already read by the main thread
@@ -332,12 +356,34 @@ if (memFiles) {
   Object.assign(ioBuiltins, memoryFiles(Object.entries(JSON.parse(memText)), (p, text) => writeOut(4, JSON.stringify([p, text]) + '\n')));
 }
 const raw = { ...ioBuiltins };
-const under = (p) => (d) => (resolvePath(p) + sep).startsWith(resolvePath(d) + sep);
+// Where a path really lands: every symlink on the way followed, also for a file that does not exist
+// yet and for a link that points at nothing (writing through one creates its target).
+function landing(p, links = 0) {
+  const abs = resolvePath(p);
+  try { return realpathSync(abs); } catch { /* some part of it does not exist */ }
+  const up = dirname(abs);
+  if (up === abs) return abs;
+  const here = joinPath(landing(up, links), basename(abs));
+  let to;
+  try { to = readlinkSync(here); } catch { return here; } // not a link
+  if (links >= 40) return null; // a loop of links lands nowhere
+  return landing(resolvePath(dirname(here), to), links + 1);
+}
+const inside = (path, dir) => path != null && dir != null && (path === dir || path.startsWith(dir.endsWith(sep) ? dir : dir + sep));
+const under = (p) => (d) => inside(landing(p), landing(d));
 const mayRead = (p) => permits('fs', under(p)) || policy.read === null || (policy.read ?? []).some(under(p));
+// The path that was checked is the path that is opened: the system reads "link/../x" from where the link
+// points, the check reads it as "x". Messages keep the path the program wrote.
+const opened = async (name, p, rest, anywhere) => {
+  if (anywhere) return raw[name]([p, ...rest]);
+  const abs = resolvePath(p), r = await raw[name]([abs, ...rest]);
+  return r.tag === 'err' ? err(r.val.replace(`"${abs}"`, () => `"${p}"`)) : r;
+};
+const anyFs = !policy.on || policy.caps.get('fs') === null;
 const guarded = {
-  readFile: ([p]) => mayRead(p) ? raw.readFile([p]) : denied('fs', `"${p}"`),
-  writeFile: ([p, text]) => permits('fs', d => (resolvePath(p) + sep).startsWith(resolvePath(d) + sep)) ? raw.writeFile([p, text]) : denied('fs', `"${p}"`),
-  appendFile: ([p, text]) => permits('fs', d => (resolvePath(p) + sep).startsWith(resolvePath(d) + sep)) ? raw.appendFile([p, text]) : denied('fs', `"${p}"`),
+  readFile: ([p]) => mayRead(p) ? opened('readFile', p, [], anyFs || policy.read === null) : denied('fs', `"${p}"`),
+  writeFile: ([p, text]) => permits('fs', under(p)) ? opened('writeFile', p, [text], anyFs) : denied('fs', `"${p}"`),
+  appendFile: ([p, text]) => permits('fs', under(p)) ? opened('appendFile', p, [text], anyFs) : denied('fs', `"${p}"`),
   httpGet: ([url]) => {
     let host; try { host = new URL(url).host; } catch { return err(`GET ${url} failed: invalid URL`); }
     return permits('net', h => h === host) ? raw.httpGet([url]) : denied('net', host);
